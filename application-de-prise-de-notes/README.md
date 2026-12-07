@@ -30,7 +30,8 @@ application-de-prise-de-notes/
 ├── migrations/
 │   ├── 001_init.sql      # users, sessions, notes, note_shares
 │   ├── 002_users_admin_recovery.sql  # rôle, code de récupération, désactivation
-│   └── 003_email_password_reset.sql  # e-mail optionnel, jetons de reset
+│   ├── 003_email_password_reset.sql  # e-mail optionnel, jetons de reset
+│   └── 004_trash_and_tags.sql        # corbeille (deleted_at), étiquettes
 ├── public/               # Interface Liquid Glass (HTML/CSS/JS, sans build)
 │   ├── index.html        # Application
 │   ├── admin.html        # Panel d’administration (/admin)
@@ -38,12 +39,21 @@ application-de-prise-de-notes/
 │   ├── app.js
 │   └── admin.js
 ├── src/
+│   ├── server.js         # Point d’entrée : dispatch HTTP + fichiers statiques
+│   ├── config.js         # Réglages depuis l’environnement (port, sessions, URL)
+│   ├── http.js           # Réponses JSON, corps de requête borné, cookies
+│   ├── sessions.js       # Sessions serveur (jeton haché) et gardes d’accès
+│   ├── rate-limit.js     # Limitations anti-abus en mémoire
+│   ├── notes.js          # Domaine notes : validation, étiquettes, corbeille
 │   ├── auth.js           # Hachage scrypt, codes de récupération, validation
 │   ├── mailer.js         # Envoi SMTP (reset par e-mail), inactif sans configuration
 │   ├── db.js             # Pool PostgreSQL (DATABASE_URL ou variables PG*)
 │   ├── migrate.js        # Applique les migrations SQL versionnées
 │   ├── seed-admin.js     # Crée/met à jour le compte admin (variables d’environnement)
-│   └── server.js         # Serveur HTTP, API REST, authentification, API admin
+│   └── routes/
+│       ├── auth.js       # /api/auth/* : comptes, reset par code ou e-mail
+│       ├── admin.js      # /api/admin/* : gestion des utilisateurs
+│       └── notes.js      # Notes, corbeille, étiquettes, partages
 └── tests/
     ├── unit.test.mjs     # Tests unitaires (auth, codes de récupération)
     ├── app.test.mjs      # Tests d’intégration HTTP contre un vrai PostgreSQL

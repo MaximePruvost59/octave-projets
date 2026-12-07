@@ -1,3 +1,8 @@
+/**
+ * Pool PostgreSQL unique, partagé par tout le serveur.
+ * DATABASE_URL si présent (hébergeurs), sinon variables PG*
+ * (Docker Compose, développement local).
+ */
 import pg from 'pg';
 
 const { Pool } = pg;

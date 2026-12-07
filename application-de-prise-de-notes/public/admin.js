@@ -1,3 +1,9 @@
+/**
+ * Panel d’administration (page /admin) : connexion, liste des
+ * utilisateurs, désactivation, reset et suppression de comptes.
+ * L’autorisation réelle est côté serveur (requireAdmin) ; cette
+ * page ne fait qu’afficher ce que l’API accepte de lui donner.
+ */
 const $ = (id) => document.getElementById(id);
 let users = [];
 let me = null;

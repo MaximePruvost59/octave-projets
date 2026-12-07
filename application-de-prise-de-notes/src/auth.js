@@ -1,3 +1,11 @@
+/**
+ * Primitives d’authentification, sans accès base ni HTTP :
+ * validation des entrées de compte, hash scrypt des secrets
+ * (mots de passe et codes de récupération), génération des codes
+ * et hash SHA-256 des jetons (sessions, reset par e-mail).
+ * HttpError y vit aussi : c’est l’erreur que les routes traduisent
+ * en réponse JSON { error } avec le statut porté.
+ */
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 

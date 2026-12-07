@@ -1,3 +1,12 @@
+/**
+ * Interface principale (page / et /reset-password).
+ * Sans build ni framework : état global minimal, appels fetch vers
+ * l’API, rendu par innerHTML échappé. Sections : authentification,
+ * liste/recherche/filtres, éditeur avec sauvegarde automatique,
+ * étiquettes, corbeille, partage, compte/sécurité.
+ * Le helper api() est dupliqué dans admin.js à dessein : deux pages
+ * indépendantes, pas de module partagé à charger.
+ */
 const $ = (id) => document.getElementById(id);
 let mode = 'login';
 let notes = { mine: [], shared: [] };

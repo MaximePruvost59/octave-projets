@@ -1,3 +1,9 @@
+/**
+ * Applique les migrations SQL de migrations/ dans l’ordre, une
+ * seule fois chacune (table schema_migrations), sous verrou
+ * consultatif PostgreSQL : relancer est sans danger, même si
+ * plusieurs instances démarrent en même temps.
+ */
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

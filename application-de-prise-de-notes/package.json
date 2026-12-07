@@ -17,7 +17,7 @@
     "test": "node --test tests/unit.test.mjs tests/app.test.mjs",
     "test:unit": "node --test tests/unit.test.mjs",
     "test:smoke": "node tests/smoke.mjs",
-    "test:syntax": "node --check src/server.js && node --check src/db.js && node --check src/migrate.js && node --check src/auth.js && node --check src/mailer.js && node --check src/seed-admin.js && node --check public/app.js && node --check public/admin.js && node --check tests/smoke.mjs && node --check tests/unit.test.mjs && node --check tests/app.test.mjs"
+    "test:syntax": "node --check src/server.js && node --check src/config.js && node --check src/http.js && node --check src/sessions.js && node --check src/rate-limit.js && node --check src/notes.js && node --check src/routes/auth.js && node --check src/routes/admin.js && node --check src/routes/notes.js && node --check src/db.js && node --check src/migrate.js && node --check src/auth.js && node --check src/mailer.js && node --check src/seed-admin.js && node --check public/app.js && node --check public/admin.js && node --check tests/smoke.mjs && node --check tests/unit.test.mjs && node --check tests/app.test.mjs"
   },
   "type": "module",
   "version": "1.0.0",
