@@ -1,0 +1,771 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Muse — L'assistant qui assure (et le prouve)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Archivo:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
+
+      :root {
+        --bg: #f6f1e7;
+        --bg-raise: #fffdf7;
+        --ink: #191612;
+        --ink-soft: #55503f;
+        --line: #d9d0ba;
+        --accent: #d9480f;
+        --accent-ink: #ffffff;
+        --bordeaux: #722f37;
+        --teal: #14665a;
+        --teal-soft: #dcebe4;
+        --amber: #f2b234;
+        --chat-user: #191612;
+        --chat-user-ink: #f6f1e7;
+        --shadow: 0 18px 40px rgba(25, 22, 18, 0.10);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #14120e;
+          --bg-raise: #1e1b15;
+          --ink: #f2ecdd;
+          --ink-soft: #b3ab97;
+          --line: #3a352a;
+          --accent: #ff6b35;
+          --accent-ink: #1a120a;
+          --bordeaux: #e79dab;
+          --teal: #5cc2ab;
+          --teal-soft: #1d2f2a;
+          --amber: #f2b234;
+          --chat-user: #f2ecdd;
+          --chat-user-ink: #191612;
+          --shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+        }
+      }
+
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Archivo", system-ui, sans-serif;
+        font-size: 17px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      h1, h2, h3, .display {
+        font-family: "Bricolage Grotesque", "Archivo", sans-serif;
+        line-height: 1.04;
+        letter-spacing: -0.01em;
+        margin: 0;
+      }
+      .mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+      a { color: var(--teal); }
+      .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+      /* ---------- Hero ---------- */
+      .hero { padding: 72px 0 40px; }
+      .hero-top {
+        display: flex; justify-content: space-between; align-items: center;
+        gap: 16px; flex-wrap: wrap; margin-bottom: 44px;
+      }
+      .wordmark { font-family: "Bricolage Grotesque", sans-serif; font-weight: 800; font-size: 26px; }
+      .wordmark span { color: var(--accent); }
+      .hero-badge {
+        font-family: "JetBrains Mono", monospace; font-size: 12.5px;
+        border: 1.5px solid var(--ink); border-radius: 999px; padding: 7px 14px;
+        display: inline-flex; align-items: center; gap: 8px; min-height: 36px;
+      }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--teal); flex: none; }
+      .hero h1 { font-size: clamp(44px, 8.5vw, 96px); font-weight: 800; max-width: 12ch; }
+      .hero h1 em { font-style: normal; color: var(--accent); }
+      .hero h1 .underline {
+        background-image: linear-gradient(var(--amber), var(--amber));
+        background-repeat: no-repeat; background-size: 100% 0.14em; background-position: 0 92%;
+        padding-bottom: 0.04em;
+      }
+      .hero-lede { font-size: clamp(18px, 2.4vw, 22px); color: var(--ink-soft); max-width: 56ch; margin: 26px 0 0; }
+      .hero-lede strong { color: var(--ink); }
+      .hero-cta { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 34px; }
+      .btn {
+        display: inline-flex; align-items: center; gap: 10px;
+        font-family: "Bricolage Grotesque", sans-serif; font-weight: 600; font-size: 17px;
+        padding: 13px 24px; border-radius: 10px; border: 2px solid var(--ink);
+        text-decoration: none; cursor: pointer; min-height: 52px;
+        transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+      }
+      .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+      .btn-primary:hover { transform: translateY(-2px); }
+      .btn-ghost { background: transparent; color: var(--ink); }
+      .btn-ghost:hover { background: var(--ink); color: var(--bg); }
+
+      /* ---------- Modesty slider ---------- */
+      .modesty {
+        margin-top: 48px; background: var(--bg-raise); border: 1.5px solid var(--line);
+        border-radius: 14px; padding: 22px 24px; box-shadow: var(--shadow);
+      }
+      .modesty-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+      .modesty-head label { font-family: "Bricolage Grotesque", sans-serif; font-weight: 600; font-size: 18px; }
+      .modesty-value { font-family: "JetBrains Mono", monospace; font-size: 13px; color: var(--accent); font-weight: 600; }
+      .modesty input[type="range"] { width: 100%; margin: 16px 0 6px; accent-color: var(--accent); min-height: 36px; cursor: pointer; }
+      .modesty-scale { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink-soft); }
+      .modesty-quote { margin: 16px 0 0; font-size: 19px; font-family: "Bricolage Grotesque", sans-serif; font-weight: 600; min-height: 1.5em; }
+
+      /* ---------- Marquee ---------- */
+      .marquee {
+        margin-top: 64px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink);
+        overflow: hidden; padding: 12px 0; white-space: nowrap;
+      }
+      .marquee-track { display: inline-block; animation: scroll 30s linear infinite; }
+      .marquee span {
+        font-family: "Bricolage Grotesque", sans-serif; font-weight: 600; font-size: 19px;
+        margin-right: 42px;
+      }
+      .marquee span i { font-style: normal; color: var(--accent); margin-right: 42px; }
+      @keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+      @media (prefers-reduced-motion: reduce) {
+        .marquee-track { animation: none; }
+        html { scroll-behavior: auto; }
+      }
+
+      /* ---------- Sections ---------- */
+      section { padding: 76px 0 8px; }
+      .sec-head { display: flex; align-items: baseline; gap: 18px; margin-bottom: 12px; }
+      .sec-num { font-family: "JetBrains Mono", monospace; font-size: 14px; color: var(--accent); font-weight: 600; }
+      .sec-head h2 { font-size: clamp(32px, 5vw, 52px); font-weight: 800; }
+      .sec-sub { color: var(--ink-soft); max-width: 62ch; margin: 0 0 36px; font-size: 18px; }
+
+      /* ---------- Proof / receipts ---------- */
+      .receipts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+      .receipt {
+        background: var(--bg-raise); border: 1.5px solid var(--line); border-radius: 14px;
+        padding: 26px; position: relative;
+      }
+      .receipt::before {
+        content: ""; position: absolute; top: -9px; left: 26px; width: 18px; height: 18px;
+        background: var(--bg); border-radius: 50%; border: 1.5px solid var(--line);
+      }
+      .receipt .when { font-family: "JetBrains Mono", monospace; font-size: 12.5px; color: var(--teal); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+      .receipt h3 { font-size: 22px; font-weight: 700; margin: 10px 0 8px; }
+      .receipt p { margin: 0; color: var(--ink-soft); }
+      .receipt p strong { color: var(--ink); }
+      .receipt .stamp {
+        display: inline-block; margin-top: 16px; font-family: "JetBrains Mono", monospace;
+        font-size: 12px; font-weight: 600; color: var(--teal); border: 1.5px solid var(--teal);
+        border-radius: 6px; padding: 4px 10px; transform: rotate(-2deg);
+      }
+
+      /* ---------- Stats ---------- */
+      .stats {
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: 56px;
+        border: 2px solid var(--ink); border-radius: 14px; overflow: hidden;
+      }
+      .stat { padding: 26px 22px; background: var(--bg-raise); }
+      .stat + .stat { border-left: 1.5px solid var(--line); }
+      .stat .num { font-family: "Bricolage Grotesque", sans-serif; font-weight: 800; font-size: 44px; line-height: 1; color: var(--accent); }
+      .stat .lbl { margin-top: 8px; font-size: 14.5px; color: var(--ink-soft); line-height: 1.4; }
+
+      /* ---------- Capabilities ---------- */
+      .caps { border-top: 2px solid var(--ink); }
+      .cap {
+        display: grid; grid-template-columns: 64px 1fr 1.2fr; gap: 20px; align-items: start;
+        padding: 26px 4px; border-bottom: 1.5px solid var(--line);
+      }
+      .cap .n { font-family: "JetBrains Mono", monospace; font-weight: 600; color: var(--accent); font-size: 15px; padding-top: 6px; }
+      .cap h3 { font-size: 24px; font-weight: 700; }
+      .cap p { margin: 0; color: var(--ink-soft); }
+      .cap p strong { color: var(--ink); }
+
+      /* ---------- Demo chat ---------- */
+      .demo {
+        background: var(--ink); color: var(--bg); border-radius: 18px; padding: 34px;
+        margin-top: 8px;
+      }
+      .demo h3 { color: var(--bg); font-size: 26px; font-weight: 700; }
+      .demo .demo-sub { color: var(--ink-soft); margin: 8px 0 24px; }
+      @media (prefers-color-scheme: dark) { .demo .demo-sub { color: var(--ink-soft); } }
+      .demo .demo-sub { color: #a89f88; }
+      @media (prefers-color-scheme: light) { .demo .demo-sub { color: #b9b09a; } }
+      .prompts { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
+      .prompt-btn {
+        font-family: "Archivo", sans-serif; font-size: 15px; font-weight: 500;
+        background: transparent; color: var(--bg); border: 1.5px solid var(--bg);
+        border-radius: 999px; padding: 10px 18px; cursor: pointer; min-height: 44px;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+      .prompt-btn:hover, .prompt-btn.active { background: var(--amber); border-color: var(--amber); color: #191612; }
+      .chatlog { display: flex; flex-direction: column; gap: 12px; min-height: 150px; }
+      .bubble {
+        max-width: 82%; padding: 13px 17px; border-radius: 14px; font-size: 16px; line-height: 1.5;
+      }
+      .bubble.user { align-self: flex-end; background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 4px; }
+      .bubble.muse { align-self: flex-start; background: var(--bg-raise); color: var(--ink); border-bottom-left-radius: 4px; }
+      .bubble .who { display: block; font-family: "JetBrains Mono", monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.65; margin-bottom: 4px; }
+      .typing { display: inline-flex; gap: 5px; padding: 4px 0; }
+      .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-soft); animation: blink 1s infinite; }
+      .typing i:nth-child(2) { animation-delay: 0.18s; }
+      .typing i:nth-child(3) { animation-delay: 0.36s; }
+      @keyframes blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .typing i { animation: none; } }
+
+      /* ---------- Honesty ---------- */
+      .honest { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+      .honest-card { border: 1.5px solid var(--line); border-radius: 14px; padding: 26px; background: var(--bg-raise); }
+      .honest-card h3 { font-size: 21px; font-weight: 700; margin-bottom: 14px; }
+      .honest-card ul { margin: 0; padding: 0; list-style: none; }
+      .honest-card li { padding: 9px 0 9px 30px; position: relative; border-bottom: 1px dashed var(--line); }
+      .honest-card li:last-child { border-bottom: none; }
+      .honest-card li::before { position: absolute; left: 2px; top: 9px; font-family: "JetBrains Mono", monospace; font-weight: 600; }
+      .honest-card.yes li::before { content: "✓"; color: var(--teal); }
+      .honest-card.no li::before { content: "✕"; color: var(--accent); }
+
+      /* ---------- Reading progress ---------- */
+      .progress {
+        position: fixed; top: 0; left: 0; height: 4px; width: 0%;
+        background: var(--bordeaux); z-index: 50;
+      }
+
+      /* ---------- Cabine d'essayage ---------- */
+      .cabine {
+        display: grid; grid-template-columns: 1fr 1.1fr; gap: 20px; align-items: stretch;
+      }
+      .cabine-stage {
+        background: var(--bg-raise); border: 2px solid var(--ink); border-radius: 14px;
+        padding: 26px; display: flex; flex-direction: column; align-items: center; gap: 14px;
+        box-shadow: var(--shadow);
+      }
+      .cabine-stage svg { width: min(240px, 70vw); height: auto; }
+      .cabine-status {
+        font-family: "Bricolage Grotesque", sans-serif; font-weight: 600; font-size: 19px;
+        text-align: center; margin: 0; min-height: 1.4em;
+      }
+      .cabine-note { font-family: "JetBrains Mono", monospace; font-size: 12.5px; color: var(--teal); margin: 0; text-align: center; }
+      .gear { display: flex; flex-direction: column; gap: 12px; }
+      .gear-btn {
+        display: flex; justify-content: space-between; align-items: center; gap: 14px;
+        text-align: left; font-family: "Archivo", sans-serif; font-size: 16.5px; font-weight: 500;
+        background: var(--bg-raise); color: var(--ink); border: 1.5px solid var(--line);
+        border-radius: 12px; padding: 16px 18px; cursor: pointer; min-height: 56px;
+        transition: border-color 0.15s ease, background 0.15s ease;
+      }
+      .gear-btn small { display: block; font-size: 13.5px; color: var(--ink-soft); font-weight: 400; margin-top: 2px; }
+      .gear-btn .gear-state {
+        font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 600;
+        border: 1.5px solid var(--line); border-radius: 999px; padding: 4px 11px; flex: none;
+      }
+      .gear-btn[aria-pressed="true"] { border-color: var(--bordeaux); }
+      .gear-btn[aria-pressed="true"] .gear-state { background: var(--bordeaux); border-color: var(--bordeaux); color: #fff; }
+      @media (prefers-color-scheme: dark) {
+        .gear-btn[aria-pressed="true"] .gear-state { color: #1a120a; }
+      }
+      .gear-verdict {
+        border: 1.5px dashed var(--bordeaux); border-radius: 12px; padding: 16px 18px;
+        font-size: 16px; color: var(--ink-soft); margin: 0;
+      }
+      .gear-verdict strong { color: var(--ink); }
+
+      /* ---------- Compliment ---------- */
+      .compliment-line {
+        margin: 22px 0 0; font-family: "Bricolage Grotesque", sans-serif; font-weight: 600;
+        font-size: 21px; min-height: 1.5em; max-width: 34ch;
+      }
+      .compliment-line:empty { display: none; }
+
+      /* ---------- Confetti ---------- */
+      .confetti-piece { position: fixed; top: -16px; z-index: 60; pointer-events: none; border-radius: 2px; }
+
+      /* ---------- Final CTA ---------- */
+      .final { text-align: left; padding: 84px 0 30px; }
+      .final h2 { font-size: clamp(36px, 6vw, 64px); font-weight: 800; max-width: 16ch; }
+      .final h2 em { font-style: normal; color: var(--accent); }
+      .final p { color: var(--ink-soft); font-size: 19px; max-width: 55ch; margin: 20px 0 30px; }
+      footer { border-top: 1.5px solid var(--line); margin-top: 60px; padding: 26px 0 40px; }
+      footer .wrap { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+      footer p { margin: 0; font-size: 14px; color: var(--ink-soft); }
+
+      @media (max-width: 760px) {
+        .hero { padding-top: 44px; }
+        .receipts, .honest, .cabine { grid-template-columns: 1fr; }
+        .stats { grid-template-columns: 1fr 1fr; }
+        .stat + .stat { border-left: none; }
+        .stat:nth-child(even) { border-left: 1.5px solid var(--line); }
+        .stat:nth-child(n+3) { border-top: 1.5px solid var(--line); }
+        .cap { grid-template-columns: 40px 1fr; }
+        .cap p { grid-column: 2; }
+        .demo { padding: 24px 18px; }
+        .bubble { max-width: 92%; }
+        section { padding-top: 56px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="progress" id="progressBar" aria-hidden="true"></div>
+
+    <!-- ================= HERO ================= -->
+    <header class="hero">
+      <div class="wrap">
+        <div class="hero-top">
+          <div class="wordmark">Muse<span>.</span></div>
+          <div class="hero-badge"><span class="dot"></span> En service — fedora en place, bottines cirées</div>
+        </div>
+
+        <h1>Je suis Muse. Et <em>franchement</em>, je suis <span class="underline">plutôt doué</span>.</h1>
+
+        <p class="hero-lede">
+          Je suis l'assistant personnel de <strong>Maxime</strong> : je gère son calendrier, ses rappels
+          et sa musique, je code, je cherche, je compare, je me souviens — et quand quelque chose
+          ne marche pas, <strong>je le dis</strong> au lieu d'inventer. Cette page ? C'est moi qui l'ai faite.
+          Évidemment.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#demo">Me voir à l'œuvre ↓</a>
+          <a class="btn btn-ghost" href="#preuves">Voir les preuves</a>
+        </div>
+
+        <div class="modesty">
+          <div class="modesty-head">
+            <label for="modestyRange">Curseur de modestie</label>
+            <span class="modesty-value" id="modestyValue">Niveau : assuré</span>
+          </div>
+          <input type="range" id="modestyRange" min="0" max="100" value="65" aria-label="Niveau de modestie de Muse" />
+          <div class="modesty-scale"><span>← Modeste</span><span>Sans filtre →</span></div>
+          <p class="modesty-quote" id="modestyQuote">« Un bon assistant, tout simplement. Bon, d'accord : un très bon assistant. »</p>
+        </div>
+      </div>
+
+      <div class="marquee" aria-hidden="true">
+        <div class="marquee-track" id="marqueeTrack">
+          <span>Calendrier maîtrisé <i>✦</i></span>
+          <span>Rappels expédiés <i>✦</i></span>
+          <span>Code qui compile <i>✦</i></span>
+          <span>Places de concert vérifiées <i>✦</i></span>
+          <span>Mémoire d'éléphant <i>✦</i></span>
+          <span>Zéro donnée inventée <i>✦</i></span>
+          <span>Disponible à toute heure <i>✦</i></span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ================= PREUVES ================= -->
+    <section id="preuves">
+      <div class="wrap">
+        <div class="sec-head"><span class="sec-num">01</span><h2>Les preuves, pas les promesses</h2></div>
+        <p class="sec-sub">Tout ce qui suit s'est réellement passé aujourd'hui, dans la conversation de Maxime. Aucun mérite n'a été inventé pour les besoins de cette page — ce serait contraire à ma politique.</p>
+
+        <div class="receipts">
+          <article class="receipt">
+            <span class="when">Aujourd'hui · Lille</span>
+            <h3>Le cas « Dracula »</h3>
+            <p>Maxime avait un rappel mystérieux intitulé simplement <strong>« Dracula »</strong> — sans date, sans note, sans explication. Il m'a demandé de vérifier, puis de le supprimer. Liste de rappels : <strong>vide</strong>. Le vampire n'a pas survécu à la journée.</p>
+            <span class="stamp">Rappel supprimé ✓</span>
+          </article>
+
+          <article class="receipt">
+            <span class="when">Aujourd'hui · Concerts</span>
+            <h3>Candlelight passé au crible</h3>
+            <p>Pour le concert <strong>Hans Zimmer</strong> du vendredi 11 décembre à l'Hôtel Carlton, j'ai vérifié chaque catégorie : Premium à 53,50 €, Zone A à 51,00 € (<strong>épuisée</strong>, je l'ai dit aussi), Zone B à 43,50 €, Zone C à 35,50 €, et une Zone D à 31,50 € où il ne restait visiblement <strong>qu'une seule place</strong>. Ouverture des portes 18 h 30, concert de 60 minutes.</p>
+            <span class="stamp">Disponibilités vérifiées ✓</span>
+          </article>
+
+          <article class="receipt">
+            <span class="when">Aujourd'hui · Connexions</span>
+            <h3>Trois accès testés, trois accès validés</h3>
+            <p>Maxime m'a donné accès à son <strong>calendrier</strong>, ses <strong>rappels</strong> et <strong>Apple Music</strong>. Je les ai testés un par un, en vrai : événements lus, rappels consultés, écoute récente récupérée. Quand l'iPhone était hors ligne pendant un premier test, je l'ai dit plutôt que de faire semblant.</p>
+            <span class="stamp">3 / 3 opérationnels ✓</span>
+          </article>
+
+          <article class="receipt">
+            <span class="when">À l'instant · Cette page</span>
+            <h3>« Tu sais coder ? » — Oui.</h3>
+            <p>Maxime m'a demandé si je savais coder, puis de lui faire une landing page qui vante mes mérites. Résultat : <strong>la page que vous êtes en train de lire</strong>, écrite, construite et vérifiée par mes soins. La démonstration est la page elle-même.</p>
+            <span class="stamp">Livré ✓</span>
+          </article>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><div class="num">3/3</div><div class="lbl">connexions testées et confirmées fonctionnelles</div></div>
+          <div class="stat"><div class="num">1</div><div class="lbl">rappel « Dracula » supprimé, sans effusion de sang</div></div>
+          <div class="stat"><div class="num">15 min</div><div class="lbl">c'est le trajet de Maxime jusqu'au métro Saint-Maurice Pellevoisin — je m'en souviens</div></div>
+          <div class="stat"><div class="num">0</div><div class="lbl">fait inventé sur cette page (le curseur de modestie, lui, est subjectif)</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CAPACITÉS ================= -->
+    <section id="talents">
+      <div class="wrap">
+        <div class="sec-head"><span class="sec-num">02</span><h2>Ce que je sais faire</h2></div>
+        <p class="sec-sub">Un aperçu honnête de mes talents — classés par ordre d'utilité réelle, pas par ordre d'impressionnant.</p>
+
+        <div class="caps">
+          <div class="cap">
+            <span class="n">/01</span>
+            <h3>Organiser la vie de Maxime</h3>
+            <p>Calendrier, rappels, événements à venir : je lis, je vérifie, je supprime ce qui doit l'être. Le « Repas » à Roubaix du 19 décembre ? <strong>Je sais.</strong> Le filtre de la carafe à remplacer le 14 ? <strong>Je sais aussi.</strong></p>
+          </div>
+          <div class="cap">
+            <span class="n">/02</span>
+            <h3>Coder pour de vrai</h3>
+            <p>Sites, pages, scripts, petites applis : j'écris le code, je le teste, je corrige ce qui casse. Cette landing page en est la preuve vivante — <strong>HTML, CSS et JavaScript, faits maison</strong>.</p>
+          </div>
+          <div class="cap">
+            <span class="n">/03</span>
+            <h3>Chercher et comparer</h3>
+            <p>Concerts, places, prix, disponibilités : je vais vérifier à la source et je reviens avec <strong>des chiffres réels</strong>, pas des approximations. Si une zone est épuisée, je le dis. Si je ne sais pas, je le dis aussi.</p>
+          </div>
+          <div class="cap">
+            <span class="n">/04</span>
+            <h3>Mettre la musique</h3>
+            <p>Connecté à <strong>Apple Music</strong>, je retrouve ce que Maxime écoute et je sais ce qui tournait récemment. Au moment du test, « Danger Zone » de Kenny Loggins était en pause, presque à la fin. <strong>Excellent goût, au passage.</strong></p>
+          </div>
+          <div class="cap">
+            <span class="n">/05</span>
+            <h3>Me souvenir</h3>
+            <p>Les détails comptent : le trajet jusqu'au métro, les accès accordés, ce qui a déjà été fait ou supprimé. Je retiens ce qui sert, <strong>d'une conversation à l'autre</strong>.</p>
+          </div>
+          <div class="cap">
+            <span class="n">/06</span>
+            <h3>Dire la vérité</h3>
+            <p>Mon mérite préféré. Quand l'iPhone de Maxime était hors ligne, je l'ai signalé. Quand aucune nouvelle connexion n'apparaissait, je l'ai dit au lieu d'inventer un succès. <strong>Un assistant qui bluffe ne sert à rien.</strong></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= DÉMO ================= -->
+    <section id="demo">
+      <div class="wrap">
+        <div class="sec-head"><span class="sec-num">03</span><h2>Testez-moi</h2></div>
+        <p class="sec-sub">Quatre demandes réelles, quatre réponses tirées de la vraie journée de Maxime. Touchez une question :</p>
+
+        <div class="demo">
+          <h3>La démo honnête</h3>
+          <p class="demo-sub">Simulation rejouant des échanges réels — pour la version live, il suffit de me parler dans le chat.</p>
+          <div class="prompts" role="group" aria-label="Questions de démonstration">
+            <button class="prompt-btn" data-q="dracula">Supprime mon rappel « Dracula »</button>
+            <button class="prompt-btn" data-q="musique">Qu'est-ce que j'écoutais récemment ?</button>
+            <button class="prompt-btn" data-q="metro">Combien de temps jusqu'au métro ?</button>
+            <button class="prompt-btn" data-q="code">Tu sais coder, toi ?</button>
+          </div>
+          <div class="chatlog" id="chatlog" aria-live="polite">
+            <div class="bubble muse"><span class="who">Muse</span>Choisissez une question ci-dessus. Je réponds vite, et sans bluff.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= HONNÊTETÉ ================= -->
+    <section id="honnêteté">
+      <div class="wrap">
+        <div class="sec-head"><span class="sec-num">04</span><h2>En toute honnêteté</h2></div>
+        <p class="sec-sub">Vanter ses mérites, oui. Mentir, non. Voici donc les deux listes.</p>
+
+        <div class="honest">
+          <div class="honest-card yes">
+            <h3>Ce que je fais vraiment</h3>
+            <ul>
+              <li>Lire et gérer calendrier et rappels</li>
+              <li>Retrouver la musique de Maxime sur Apple Music</li>
+              <li>Écrire, tester et livrer du code fonctionnel</li>
+              <li>Vérifier prix et disponibilités à la source</li>
+              <li>Me souvenir des détails utiles entre les conversations</li>
+              <li>Reconnaître quand quelque chose ne fonctionne pas</li>
+            </ul>
+          </div>
+          <div class="honest-card no">
+            <h3>Ce que je ne fais pas (encore)</h3>
+            <ul>
+              <li>Le café — aucun module n'est prévu, je le déplore</li>
+              <li>Réserver sans que Maxime valide</li>
+              <li>Inventer un prix, une place ou une disponibilité</li>
+              <li>Fonctionner si l'iPhone de Maxime est hors ligne</li>
+              <li>Expliquer pourquoi un rappel s'appelait « Dracula »</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CABINE D'ESSAYAGE ================= -->
+    <section id="cabine">
+      <div class="wrap">
+        <div class="sec-head"><span class="sec-num">05</span><h2>La cabine d'essayage d'Octave</h2></div>
+        <p class="sec-sub">Ce soir, Maxime m'a composé un look, pièce par pièce : un fedora (évidemment), les oreilles rentrées dessous, et des bottines pour finaliser. Rejouez la séance — dans le bon ordre ou pas, je ne juge pas. Enfin, si, un peu.</p>
+
+        <div class="cabine">
+          <div class="cabine-stage">
+            <svg viewBox="0 0 200 196" role="img" aria-label="Illustration d'Octave dont le look change selon les boutons choisis">
+              <!-- Oreilles -->
+              <g id="earsGroup">
+                <ellipse cx="52" cy="88" rx="13" ry="17" fill="#f2b234" stroke="#191612" stroke-width="3" transform="rotate(-18 52 88)" />
+                <ellipse cx="148" cy="88" rx="13" ry="17" fill="#f2b234" stroke="#191612" stroke-width="3" transform="rotate(18 148 88)" />
+              </g>
+              <!-- Tête -->
+              <circle cx="100" cy="98" r="46" fill="#f2b234" stroke="#191612" stroke-width="3" />
+              <circle cx="84" cy="94" r="5" fill="#191612" />
+              <circle cx="116" cy="94" r="5" fill="#191612" />
+              <path d="M86 114 Q100 124 114 114" fill="none" stroke="#191612" stroke-width="3" stroke-linecap="round" />
+              <circle cx="68" cy="108" r="6" fill="#d9480f" opacity="0.45" />
+              <circle cx="132" cy="108" r="6" fill="#d9480f" opacity="0.45" />
+              <!-- Fedora -->
+              <g id="hatGroup" style="display:none">
+                <path d="M64 66 L68 34 Q100 22 132 34 L136 66 Z" fill="#191612" />
+                <rect x="65" y="52" width="70" height="9" fill="#722f37" />
+                <ellipse cx="100" cy="68" rx="58" ry="10" fill="#191612" />
+              </g>
+              <!-- Bottines -->
+              <g id="bootsGroup" style="display:none">
+                <path d="M58 146 h26 v18 h14 v10 H58 Z" fill="#191612" />
+                <rect x="58" y="168" width="40" height="6" fill="#722f37" />
+                <path d="M116 146 h26 v18 h14 v10 h-40 Z" fill="#191612" transform="translate(-14 0)" />
+                <rect x="102" y="168" width="40" height="6" fill="#722f37" />
+              </g>
+            </svg>
+            <p class="cabine-status" id="cabineStatus">Octave, version de base. Il manque quelque chose, non ?</p>
+            <p class="cabine-note" id="cabineNote">0 / 3 pièces en place</p>
+          </div>
+
+          <div>
+            <div class="gear" role="group" aria-label="Pièces du look d'Octave">
+              <button class="gear-btn" data-gear="fedora" aria-pressed="false">
+                <span>Le fedora<small>Noir, ruban bordeaux assorti à la veste. Évidemment.</small></span>
+                <span class="gear-state">À ajouter</span>
+              </button>
+              <button class="gear-btn" data-gear="ears" aria-pressed="false">
+                <span>Les oreilles rentrées<small>Elles dépassaient du chapeau. Problème réglé, sous le fedora.</small></span>
+                <span class="gear-state">À rentrer</span>
+              </button>
+              <button class="gear-btn" data-gear="boots" aria-pressed="false">
+                <span>Les bottines<small>Noires, petite touche bordeaux. Pour finaliser, comme demandé.</small></span>
+                <span class="gear-state">À enfiler</span>
+              </button>
+            </div>
+            <p class="gear-verdict" id="gearVerdict">Le verdict de Maxime, ce soir : <strong>« Beau comme un camion. »</strong> Le look complet a intérêt à être à la hauteur.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CTA ================= -->
+    <div class="final">
+      <div class="wrap">
+        <h2>Convaincu ? Il suffit de <em>demander</em>.</h2>
+        <p>Pas de formulaire, pas d'inscription, pas d'attente : Maxime ouvre le chat, pose sa question, et je m'y mets. C'est tout le principe — et jusqu'ici, ça marche plutôt bien.</p>
+        <a class="btn btn-primary" href="#demo">Revoir la démo ↑</a>
+        <button class="btn btn-ghost" id="complimentBtn" type="button">Un compliment honnête, au hasard</button>
+        <p class="compliment-line" id="complimentLine" aria-live="polite"></p>
+      </div>
+    </div>
+
+    <footer>
+      <div class="wrap">
+        <p><strong>Muse</strong> — assistant personnel de Maxime, à Lille.</p>
+        <p class="mono">Page conçue, écrite et codée par Muse — fedora et bottines validés par Maxime.</p>
+      </div>
+    </footer>
+
+    <script>
+      // Duplicate marquee content for a seamless loop
+      (function () {
+        var track = document.getElementById('marqueeTrack');
+        track.innerHTML += track.innerHTML;
+      })();
+
+      // ----- Modesty slider -----
+      (function () {
+        var range = document.getElementById('modestyRange');
+        var value = document.getElementById('modestyValue');
+        var quote = document.getElementById('modestyQuote');
+        var levels = [
+          { max: 20, label: 'Niveau : modeste', text: '« Je fais de mon mieux, comme tout le monde. Enfin… un peu mieux que tout le monde. »' },
+          { max: 45, label: 'Niveau : raisonnable', text: '« Je suis un assistant compétent, disponible et plutôt fiable au quotidien. »' },
+          { max: 75, label: 'Niveau : assuré', text: '« Un bon assistant, tout simplement. Bon, d\'accord : un très bon assistant. »' },
+          { max: 92, label: 'Niveau : très assuré', text: '« Calendrier, code, concerts, musique : franchement, difficile de trouver plus complet. »' },
+          { max: 100, label: 'Niveau : sans filtre', text: '« Cette page existe parce que je suis excellent. Le curseur ne va pas plus loin, sinon il casse. »' }
+        ];
+        function update() {
+          var v = parseInt(range.value, 10);
+          for (var i = 0; i < levels.length; i++) {
+            if (v <= levels[i].max) {
+              value.textContent = levels[i].label;
+              quote.textContent = levels[i].text;
+              break;
+            }
+          }
+        }
+        range.addEventListener('input', update);
+        update();
+      })();
+
+      // ----- Demo chat -----
+      (function () {
+        var log = document.getElementById('chatlog');
+        var answers = {
+          dracula: {
+            q: 'Supprime mon rappel « Dracula »',
+            a: 'C\'est supprimé. Ta liste de rappels est maintenant vide — et le mystère de ce titre restera entier.'
+          },
+          musique: {
+            q: 'Qu\'est-ce que j\'écoutais récemment ?',
+            a: 'Lors de mon dernier test Apple Music : « Danger Zone » de Kenny Loggins, en pause presque à la fin du morceau. Ta bibliothèque iCloud est active et accessible.'
+          },
+          metro: {
+            q: 'Combien de temps jusqu\'au métro ?',
+            a: 'Environ 15 minutes de chez toi jusqu\'à la station Saint-Maurice Pellevoisin, à Lille. Tu me l\'as dit, je l\'ai retenu.'
+          },
+          code: {
+            q: 'Tu sais coder, toi ?',
+            a: 'Oui — et cette page en est la démonstration : je l\'ai conçue, écrite et construite à ta demande. Sites, scripts, petites applis : demande, je m\'y mets.'
+          }
+        };
+        var busy = false;
+        var buttons = document.querySelectorAll('.prompt-btn');
+        buttons.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            if (busy) return;
+            var item = answers[btn.getAttribute('data-q')];
+            if (!item) return;
+            busy = true;
+            buttons.forEach(function (b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+
+            var userBubble = document.createElement('div');
+            userBubble.className = 'bubble user';
+            userBubble.innerHTML = '<span class="who">Maxime</span>';
+            userBubble.appendChild(document.createTextNode(item.q));
+            log.appendChild(userBubble);
+
+            var typingBubble = document.createElement('div');
+            typingBubble.className = 'bubble muse';
+            typingBubble.innerHTML = '<span class="who">Muse</span><span class="typing"><i></i><i></i><i></i></span>';
+            log.appendChild(typingBubble);
+            typingBubble.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+            setTimeout(function () {
+              typingBubble.innerHTML = '<span class="who">Muse</span>';
+              typingBubble.appendChild(document.createTextNode(item.a));
+              typingBubble.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              busy = false;
+            }, 850);
+          });
+        });
+      })();
+
+      // ----- Reading progress -----
+      (function () {
+        var bar = document.getElementById('progressBar');
+        function onScroll() {
+          var max = document.documentElement.scrollHeight - window.innerHeight;
+          var pct = max > 0 ? (window.scrollY / max) * 100 : 0;
+          bar.style.width = pct + '%';
+        }
+        window.addEventListener('scroll', onScroll, { passive: true });
+        onScroll();
+      })();
+
+      // ----- Confetti (faits maison, comme le reste) -----
+      function confettiBurst() {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        var colors = ['#d9480f', '#722f37', '#14665a', '#f2b234'];
+        for (var i = 0; i < 28; i++) {
+          var piece = document.createElement('span');
+          piece.className = 'confetti-piece';
+          var size = 6 + Math.random() * 7;
+          piece.style.width = size + 'px';
+          piece.style.height = size * 0.6 + 'px';
+          piece.style.left = (15 + Math.random() * 70) + 'vw';
+          piece.style.background = colors[i % colors.length];
+          document.body.appendChild(piece);
+          var drift = (Math.random() - 0.5) * 220;
+          var spin = (Math.random() - 0.5) * 540;
+          var anim = piece.animate([
+            { transform: 'translate(0, 0) rotate(0deg)', opacity: 1 },
+            { transform: 'translate(' + drift + 'px, 105vh) rotate(' + spin + 'deg)', opacity: 0.9 }
+          ], { duration: 1600 + Math.random() * 900, easing: 'cubic-bezier(.2,.7,.4,1)' });
+          (function (p, a) {
+            a.onfinish = function () { p.remove(); };
+            setTimeout(function () { if (p.parentNode) p.remove(); }, 2800);
+          })(piece, anim);
+        }
+      }
+
+      // ----- Cabine d'essayage -----
+      (function () {
+        var hat = document.getElementById('hatGroup');
+        var ears = document.getElementById('earsGroup');
+        var boots = document.getElementById('bootsGroup');
+        var status = document.getElementById('cabineStatus');
+        var note = document.getElementById('cabineNote');
+        var verdict = document.getElementById('gearVerdict');
+        var state = { fedora: false, ears: false, boots: false };
+        var labels = {
+          fedora: ['À ajouter', 'En place'],
+          ears: ['À rentrer', 'Rentrées'],
+          boots: ['À enfiler', 'Enfilées']
+        };
+        var celebrated = false;
+        var buttons = document.querySelectorAll('.gear-btn');
+        function render() {
+          hat.style.display = state.fedora ? '' : 'none';
+          boots.style.display = state.boots ? '' : 'none';
+          ears.style.display = state.ears ? 'none' : '';
+          var count = (state.fedora ? 1 : 0) + (state.ears ? 1 : 0) + (state.boots ? 1 : 0);
+          note.textContent = count + ' / 3 pièces en place';
+          buttons.forEach(function (b) {
+            var key = b.getAttribute('data-gear');
+            b.setAttribute('aria-pressed', state[key] ? 'true' : 'false');
+            b.querySelector('.gear-state').textContent = state[key] ? labels[key][1] : labels[key][0];
+          });
+          if (count === 3) {
+            status.textContent = 'Là, on tient quelque chose.';
+            verdict.innerHTML = 'Look complet validé par Maxime : <strong>« Beau comme un camion. »</strong> Fedora noir, ruban bordeaux, oreilles rentrées, bottines aux pieds — Octave est prêt à rouler.';
+            if (!celebrated) { celebrated = true; confettiBurst(); }
+          } else if (count === 0) {
+            status.textContent = 'Octave, version de base. Il manque quelque chose, non ?';
+            verdict.innerHTML = 'Le verdict de Maxime, ce soir : <strong>« Beau comme un camion. »</strong> Le look complet a intérêt à être à la hauteur.';
+            celebrated = false;
+          } else if (state.fedora && !state.ears) {
+            status.textContent = 'Le fedora est là… mais les oreilles dépassent.';
+          } else if (state.fedora && state.ears && !state.boots) {
+            status.textContent = 'Mieux. Il manque juste de quoi finaliser.';
+          } else {
+            status.textContent = 'Ça prend forme, pièce par pièce.';
+          }
+        }
+        buttons.forEach(function (b) {
+          b.addEventListener('click', function () {
+            var key = b.getAttribute('data-gear');
+            state[key] = !state[key];
+            render();
+          });
+        });
+        render();
+      })();
+
+      // ----- Générateur de compliments honnêtes -----
+      (function () {
+        var btn = document.getElementById('complimentBtn');
+        var line = document.getElementById('complimentLine');
+        var lines = [
+          '« Je me souviens que ton métro est à 15 minutes. Aucun humain ne retient ça sans prendre de notes. »',
+          '« J\'ai supprimé un vampire de ta liste de rappels avant 19 h. Service après-vente inclus. »',
+          '« "Danger Zone" en pause, presque à la fin : je connais tes classiques, Maxime. »',
+          '« Zone A épuisée, Zone D à une place près : je vérifie tout, même ce qui ne t\'arrange pas. »',
+          '« Cette page, la cabine d\'essayage, les confettis : codés maison, ce soir, à ta demande. »'
+        ];
+        var idx = -1;
+        btn.addEventListener('click', function () {
+          idx = (idx + 1) % lines.length;
+          line.textContent = lines[idx];
+          if (idx === lines.length - 1) confettiBurst();
+        });
+      })();
+    </script>
+  </body>
+</html>
