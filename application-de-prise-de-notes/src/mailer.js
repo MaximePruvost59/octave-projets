@@ -19,31 +19,135 @@ export function smtpConfigured(env = process.env) {
 }
 
 export function buildResetEmail({ username, resetUrl }) {
-  const subject = 'Réinitialisation de votre mot de passe — Octave Notes';
+  const subject = 'Réinitialise ton mot de passe — Octave Notes';
+  const preheader = 'Ton lien de réinitialisation est valable 30 minutes et ne peut être utilisé qu’une seule fois.';
+  const safeUsername = username ? escapeHtml(username) : '';
+  const safeResetUrl = escapeHtml(resetUrl);
+  const greetingText = username ? `Bonjour ${username},` : 'Bonjour,';
+  const greetingHtml = username ? `Bonjour ${safeUsername},` : 'Bonjour,';
+
   const text = [
-    `Bonjour ${username},`,
+    'OCTAVE NOTES',
     '',
-    'Vous avez demandé la réinitialisation du mot de passe de votre compte Octave Notes.',
-    'Ouvrez ce lien pour choisir un nouveau mot de passe (valable 30 minutes, usage unique) :',
+    greetingText,
+    '',
+    'Tu as demandé la réinitialisation du mot de passe de ton compte Octave Notes.',
+    'Choisis un nouveau mot de passe en ouvrant ce lien :',
     '',
     resetUrl,
     '',
-    'Si vous n’êtes pas à l’origine de cette demande, ignorez simplement cet e-mail :',
-    'votre mot de passe actuel reste inchangé.',
+    'Ce lien expire dans 30 minutes et ne peut être utilisé qu’une seule fois.',
+    '',
+    'Si tu n’es pas à l’origine de cette demande, ignore cet e-mail :',
+    'ton mot de passe actuel reste inchangé.',
+    '',
+    'À très vite,',
+    'Octave',
+    '',
+    '—',
+    'Octave Notes · E-mail automatique, merci de ne pas y répondre.',
   ].join('\n');
-  const html = [
-    `<p>Bonjour ${escapeHtml(username)},</p>`,
-    '<p>Vous avez demandé la réinitialisation du mot de passe de votre compte Octave Notes.</p>',
-    `<p><a href="${escapeHtml(resetUrl)}">Choisir un nouveau mot de passe</a> (lien valable 30 minutes, usage unique).</p>`,
-    '<p>Si vous n’êtes pas à l’origine de cette demande, ignorez simplement cet e-mail : votre mot de passe actuel reste inchangé.</p>',
-  ].join('\n');
-  return { subject, text, html };
+
+  const html = `<!DOCTYPE html>
+<html lang="fr" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>${escapeHtml(subject)}</title>
+<!--[if mso]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+<style>
+  @media only screen and (max-width: 620px) {
+    .email-card { width: 100% !important; }
+    .email-padding { padding-left: 24px !important; padding-right: 24px !important; }
+    .email-title { font-size: 28px !important; line-height: 34px !important; }
+  }
+  @media (prefers-color-scheme: dark) {
+    .email-body { background-color: #0b0e18 !important; }
+    .email-card { background-color: #171c2e !important; border-color: #3a4260 !important; }
+    .email-text { color: #eef0ff !important; }
+    .email-muted { color: #b9bed6 !important; }
+  }
+</style>
+</head>
+<body class="email-body" style="margin:0;padding:0;background-color:#10131f;">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#10131f;opacity:0;">${escapeHtml(preheader)}&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#10131f" style="width:100%;background-color:#10131f;background-image:radial-gradient(640px 420px at 12% 0%, rgba(91,140,255,.45), rgba(16,19,31,0) 62%),radial-gradient(560px 380px at 92% 12%, rgba(122,31,43,.55), rgba(16,19,31,0) 64%),radial-gradient(520px 360px at 55% 108%, rgba(45,212,191,.28), rgba(16,19,31,0) 62%);">
+  <tr>
+    <td align="center" style="padding:36px 16px 42px 16px;">
+      <table role="presentation" class="email-card" width="560" cellpadding="0" cellspacing="0" border="0" bgcolor="#1b2138" style="width:560px;max-width:100%;background-color:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.34);border-radius:28px;">
+        <tr>
+          <td class="email-padding" style="padding:34px 40px 8px 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;">
+            <p style="margin:0 0 10px 0;font-size:12px;line-height:16px;letter-spacing:3px;font-weight:700;color:#e8a7b4;text-transform:uppercase;">Octave Notes</p>
+            <h1 class="email-title email-text" style="margin:0;font-size:32px;line-height:38px;letter-spacing:-.5px;font-weight:800;color:#f7f8ff;">Réinitialise ton<br>mot de passe</h1>
+          </td>
+        </tr>
+        <tr>
+          <td class="email-padding" style="padding:18px 40px 0 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:16px;line-height:25px;color:#eef0ff;">
+            <p class="email-text" style="margin:0 0 14px 0;">${greetingHtml}</p>
+            <p class="email-text" style="margin:0;">Tu as demandé la réinitialisation du mot de passe de ton compte Octave Notes. Clique sur le bouton ci-dessous pour en choisir un nouveau.</p>
+          </td>
+        </tr>
+        <tr>
+          <td align="center" class="email-padding" style="padding:28px 40px 6px 40px;">
+            <!--[if mso]>
+            <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${safeResetUrl}" style="width:280px;height:52px;v-text-anchor:middle;" arcsize="50%" fillcolor="#7a1f2b" strokecolor="#a62b3f">
+              <v:textbox inset="0,0,0,0"><center style="font-family:Arial,sans-serif;font-size:16px;font-weight:bold;color:#ffffff;">Choisir un nouveau mot de passe</center></v:textbox>
+            </v:roundrect>
+            <![endif]-->
+            <!--[if !mso]><!-->
+            <a href="${safeResetUrl}" target="_blank" style="display:inline-block;padding:15px 30px;border-radius:999px;background-color:#7a1f2b;background-image:linear-gradient(135deg,#a62b3f,#7a1f2b);border:1px solid rgba(255,255,255,.35);font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:16px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;">Choisir un nouveau mot de passe</a>
+            <!--<![endif]-->
+          </td>
+        </tr>
+        <tr>
+          <td align="center" class="email-padding" style="padding:12px 40px 0 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:13px;line-height:19px;color:#c6cbe0;">
+            <p class="email-muted" style="margin:0;">Ce lien expire dans <strong style="color:#ffffff;">30 minutes</strong> et ne peut être utilisé qu’<strong style="color:#ffffff;">une seule fois</strong>.</p>
+          </td>
+        </tr>
+        <tr>
+          <td class="email-padding" style="padding:24px 40px 0 40px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#12172a" style="width:100%;background-color:rgba(10,14,28,.45);border:1px solid rgba(255,255,255,.20);border-radius:16px;">
+              <tr>
+                <td style="padding:16px 18px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:13px;line-height:20px;color:#c6cbe0;">
+                  <p class="email-muted" style="margin:0 0 6px 0;">Le bouton ne fonctionne pas ? Copie ce lien dans ton navigateur :</p>
+                  <a href="${safeResetUrl}" target="_blank" style="color:#f0b7c1;text-decoration:underline;word-break:break-all;">${safeResetUrl}</a>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td class="email-padding" style="padding:24px 40px 0 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:14px;line-height:22px;color:#c6cbe0;">
+            <p class="email-muted" style="margin:0;">Si tu n’es pas à l’origine de cette demande, ignore cet e-mail : ton mot de passe actuel reste inchangé.</p>
+            <p class="email-text" style="margin:20px 0 0 0;color:#eef0ff;">À très vite,<br><strong>Octave</strong> 🎩</p>
+          </td>
+        </tr>
+        <tr>
+          <td class="email-padding" style="padding:28px 40px 30px 40px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-top:1px solid rgba(255,255,255,.18);">
+              <tr>
+                <td align="center" style="padding-top:18px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:12px;line-height:18px;color:#9aa1bd;">
+                  <p class="email-muted" style="margin:0;">Octave Notes · E-mail automatique, merci de ne pas y répondre.</p>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>`;
+  return { subject, preheader, text, html };
 }
 
 function escapeHtml(value) {
   return String(value)
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
 let transporter = null;

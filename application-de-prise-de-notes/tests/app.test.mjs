@@ -391,7 +391,7 @@ test('forgot-password : réponse neutre, e-mail capturé, ancien jeton invalidé
   let mails = await capturedMails();
   assert.equal(mails.length, 1);
   assert.equal(mails[0].to, carolEmail);
-  assert.match(mails[0].subject, /Réinitialisation/);
+  assert.equal(mails[0].subject, 'Réinitialise ton mot de passe — Octave Notes');
   const firstToken = tokenFromMail(mails[0]);
 
   // Deuxième demande (par e-mail, casse libre) : le premier jeton tombe.
