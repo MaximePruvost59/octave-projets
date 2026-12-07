@@ -2,19 +2,20 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
-import { promisify } from 'node:util';
+import { randomBytes } from 'node:crypto';
 import { pool, query } from './db.js';
+import {
+  HttpError, cleanEmail, cleanPassword, cleanUsername, generateRecoveryCode,
+  generateTemporaryPassword, hashSecret, normalizeRecoveryCode, tokenHash, verifySecret,
+} from './auth.js';
+import { sendPasswordResetEmail, smtpConfigured } from './mailer.js';
 
-const scryptAsync = promisify(scrypt);
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const port = Number(process.env.PORT || 3000);
 const cookieSecure = process.env.COOKIE_SECURE === 'true';
 const sessionDays = Number(process.env.SESSION_DAYS || 30);
-
-class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
-}
+const appBaseUrl = (process.env.APP_BASE_URL || `http://localhost:${port}`).replace(/\/+$/, '');
+const resetTokenMinutes = 30;
 
 function sendJson(res, status, data, headers = {}) {
   const body = JSON.stringify(data);
@@ -40,22 +41,6 @@ async function readJson(req) {
   catch { throw new HttpError(400, 'JSON invalide.'); }
 }
 
-function cleanUsername(value) {
-  if (typeof value !== 'string') throw new HttpError(400, 'Nom d’utilisateur requis.');
-  const username = value.trim();
-  if (!/^[A-Za-z0-9_.-]{3,40}$/.test(username)) {
-    throw new HttpError(400, 'Nom d’utilisateur : 3 à 40 caractères (lettres, chiffres, _ . -).');
-  }
-  return username;
-}
-
-function cleanPassword(value) {
-  if (typeof value !== 'string' || value.length < 8 || value.length > 200) {
-    throw new HttpError(400, 'Mot de passe : 8 caractères minimum.');
-  }
-  return value;
-}
-
 function cleanNote(input, partial = false) {
   const out = {};
   if (!partial || 'title' in input) {
@@ -74,24 +59,37 @@ function cleanNote(input, partial = false) {
   return out;
 }
 
-async function hashPassword(password) {
-  const salt = randomBytes(16);
-  const derived = await scryptAsync(password, salt, 64, { N: 16384, r: 8, p: 1 });
-  return `scrypt$16384$8$1$${salt.toString('base64')}$${derived.toString('base64')}`;
+// Limitation simple des échecs d’authentification (par IP + nom d’utilisateur).
+const authFailures = new Map();
+function checkAuthRate(req, username) {
+  const key = `${req.socket.remoteAddress || '?'}:${username.toLowerCase()}`;
+  const entry = authFailures.get(key);
+  if (entry && entry.count >= 20 && Date.now() - entry.firstAt < 15 * 60_000) {
+    throw new HttpError(429, 'Trop de tentatives. Réessayez dans quelques minutes.');
+  }
+  return key;
+}
+function recordAuthFailure(key) {
+  const now = Date.now();
+  const entry = authFailures.get(key);
+  if (!entry || now - entry.firstAt >= 15 * 60_000) authFailures.set(key, { count: 1, firstAt: now });
+  else entry.count += 1;
 }
 
-async function verifyPassword(password, stored) {
-  const parts = stored.split('$');
-  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
-  const [, n, r, p, saltB64, hashB64] = parts;
-  const expected = Buffer.from(hashB64, 'base64');
-  const derived = await scryptAsync(password, Buffer.from(saltB64, 'base64'), expected.length, {
-    N: Number(n), r: Number(r), p: Number(p),
-  });
-  return derived.length === expected.length && timingSafeEqual(derived, expected);
+// Demandes de reset par e-mail : limitation silencieuse (la réponse reste
+// toujours neutre, on cesse simplement d’envoyer au-delà du seuil).
+const forgotAttempts = new Map();
+function forgotAllowed(req, identifier) {
+  const key = `${req.socket.remoteAddress || '?'}:${identifier.toLowerCase()}`;
+  const now = Date.now();
+  const entry = forgotAttempts.get(key);
+  if (!entry || now - entry.firstAt >= 15 * 60_000) {
+    forgotAttempts.set(key, { count: 1, firstAt: now });
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= 5;
 }
-
-const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
 
 function parseCookies(req) {
   const out = {};
@@ -121,8 +119,8 @@ async function currentUser(req) {
   const token = parseCookies(req).sid;
   if (!token) return null;
   const { rows } = await query(
-    `SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1 AND s.expires_at > now()`,
+    `SELECT u.id, u.username, u.role, u.email FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1 AND s.expires_at > now() AND u.disabled_at IS NULL`,
     [tokenHash(token)],
   );
   return rows[0] || null;
@@ -132,6 +130,16 @@ async function requireUser(req) {
   const user = await currentUser(req);
   if (!user) throw new HttpError(401, 'Connexion requise.');
   return user;
+}
+
+async function requireAdmin(req) {
+  const user = await requireUser(req);
+  if (user.role !== 'admin') throw new HttpError(403, 'Accès réservé aux administrateurs.');
+  return user;
+}
+
+function publicUser(row) {
+  return { id: Number(row.id), username: row.username, role: row.role || 'user', email: row.email || null };
 }
 
 function noteRow(row) {
@@ -162,26 +170,28 @@ async function getAccessibleNote(noteId, userId) {
   return rows[0];
 }
 
-async function handleApi(req, res, url) {
-  const { pathname } = url;
-
-  if (req.method === 'GET' && pathname === '/api/health') {
-    await query('SELECT 1');
-    return sendJson(res, 200, { ok: true });
-  }
-
+async function handleAuth(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/auth/register') {
     const input = await readJson(req);
     const username = cleanUsername(input.username);
     const password = cleanPassword(input.password);
+    const email = cleanEmail(input.email);
+    const recoveryCode = generateRecoveryCode();
     try {
       const { rows } = await query(
-        'INSERT INTO users(username, username_normalized, password_hash) VALUES ($1,$2,$3) RETURNING id, username',
-        [username, username.toLowerCase(), await hashPassword(password)],
+        `INSERT INTO users(username, username_normalized, password_hash, recovery_code_hash, email, email_normalized)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, username, role, email`,
+        [username, username.toLowerCase(), await hashSecret(password),
+         await hashSecret(normalizeRecoveryCode(recoveryCode)),
+         email, email ? email.toLowerCase() : null],
       );
       await createSession(res, rows[0].id);
-      return sendJson(res, 201, { user: { id: Number(rows[0].id), username: rows[0].username } });
+      // Le code de récupération n’est retourné qu’ici, une seule fois.
+      return sendJson(res, 201, { user: publicUser(rows[0]), recoveryCode });
     } catch (error) {
+      if (error.code === '23505' && error.constraint === 'users_email_normalized_idx') {
+        throw new HttpError(409, 'Cette adresse e-mail est déjà utilisée.');
+      }
       if (error.code === '23505') throw new HttpError(409, 'Ce nom d’utilisateur est déjà pris.');
       throw error;
     }
@@ -191,12 +201,113 @@ async function handleApi(req, res, url) {
     const input = await readJson(req);
     const username = cleanUsername(input.username);
     const password = typeof input.password === 'string' ? input.password : '';
+    const rateKey = checkAuthRate(req, username);
     const { rows } = await query('SELECT * FROM users WHERE username_normalized = $1', [username.toLowerCase()]);
-    if (!rows[0] || !(await verifyPassword(password, rows[0].password_hash))) {
+    if (!rows[0] || !(await verifySecret(password, rows[0].password_hash))) {
+      recordAuthFailure(rateKey);
       throw new HttpError(401, 'Identifiants incorrects.');
     }
+    if (rows[0].disabled_at) throw new HttpError(403, 'Ce compte est désactivé. Contactez un administrateur.');
+    authFailures.delete(rateKey);
     await createSession(res, rows[0].id);
-    return sendJson(res, 200, { user: { id: Number(rows[0].id), username: rows[0].username } });
+    return sendJson(res, 200, { user: publicUser(rows[0]) });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/reset-password') {
+    const input = await readJson(req);
+    const username = cleanUsername(input.username);
+    const newPassword = cleanPassword(input.newPassword);
+    const code = normalizeRecoveryCode(input.recoveryCode);
+    const rateKey = checkAuthRate(req, username);
+    const { rows } = await query('SELECT * FROM users WHERE username_normalized = $1', [username.toLowerCase()]);
+    const user = rows[0];
+    if (!user || !user.recovery_code_hash || !code
+        || !(await verifySecret(code, user.recovery_code_hash))) {
+      recordAuthFailure(rateKey);
+      throw new HttpError(401, 'Nom d’utilisateur ou code de récupération incorrect.');
+    }
+    if (user.disabled_at) throw new HttpError(403, 'Ce compte est désactivé. Contactez un administrateur.');
+    // Rotation du code après usage + invalidation de toutes les sessions.
+    const recoveryCode = generateRecoveryCode();
+    await query(
+      `UPDATE users SET password_hash = $1, recovery_code_hash = $2, password_changed_at = now()
+       WHERE id = $3`,
+      [await hashSecret(newPassword), await hashSecret(normalizeRecoveryCode(recoveryCode)), user.id],
+    );
+    await query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+    await query('DELETE FROM password_reset_tokens WHERE user_id = $1', [user.id]);
+    authFailures.delete(rateKey);
+    return sendJson(res, 200, { ok: true, recoveryCode });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/auth/config') {
+    return sendJson(res, 200, { emailResetAvailable: smtpConfigured() });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/forgot-password') {
+    const input = await readJson(req);
+    const identifier = typeof input.identifier === 'string' ? input.identifier.trim() : '';
+    // Réponse toujours neutre : impossible de savoir si le compte existe,
+    // s’il a un e-mail, ou si SMTP est configuré.
+    const neutral = () => sendJson(res, 200, {
+      ok: true,
+      message: 'Si un compte correspond et possède une adresse e-mail, un lien de réinitialisation vient d’être envoyé.',
+    });
+    if (!identifier || identifier.length > 254 || !forgotAllowed(req, identifier)) return neutral();
+    const { rows } = await query(
+      `SELECT id, username, email FROM users
+       WHERE (username_normalized = $1 OR email_normalized = $1)
+         AND email IS NOT NULL AND disabled_at IS NULL`,
+      [identifier.toLowerCase()],
+    );
+    const user = rows[0];
+    if (user && smtpConfigured()) {
+      const token = randomBytes(32).toString('base64url');
+      // Un seul jeton valide à la fois : les précédents sont invalidés.
+      await query('DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL', [user.id]);
+      await query(
+        `INSERT INTO password_reset_tokens(user_id, token_hash, expires_at)
+         VALUES ($1, $2, now() + ($3 || ' minutes')::interval)`,
+        [user.id, tokenHash(token), String(resetTokenMinutes)],
+      );
+      try {
+        await sendPasswordResetEmail({
+          to: user.email,
+          username: user.username,
+          resetUrl: `${appBaseUrl}/reset-password?token=${encodeURIComponent(token)}`,
+        });
+      } catch (error) {
+        // Ne rien révéler à l’utilisateur ; le code de récupération reste le repli.
+        console.error('Échec d’envoi de l’e-mail de réinitialisation :', error.message || error);
+      }
+    }
+    return neutral();
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/reset-password-token') {
+    const input = await readJson(req);
+    const newPassword = cleanPassword(input.newPassword);
+    const token = typeof input.token === 'string' ? input.token : '';
+    const invalid = () => new HttpError(400, 'Lien de réinitialisation invalide ou expiré. Demandez-en un nouveau ou utilisez votre code de récupération.');
+    if (!token) throw invalid();
+    const { rows } = await query(
+      `SELECT t.id AS token_id, t.used_at, t.expires_at, u.id AS user_id, u.disabled_at
+       FROM password_reset_tokens t JOIN users u ON u.id = t.user_id
+       WHERE t.token_hash = $1`,
+      [tokenHash(token)],
+    );
+    const row = rows[0];
+    if (!row || row.used_at || new Date(row.expires_at) <= new Date()) throw invalid();
+    if (row.disabled_at) throw new HttpError(403, 'Ce compte est désactivé. Contactez un administrateur.');
+    await query(
+      'UPDATE users SET password_hash = $1, password_changed_at = now() WHERE id = $2',
+      [await hashSecret(newPassword), row.user_id],
+    );
+    // Usage unique + invalidation des autres jetons et de toutes les sessions.
+    await query('UPDATE password_reset_tokens SET used_at = now() WHERE id = $1', [row.token_id]);
+    await query('DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL', [row.user_id]);
+    await query('DELETE FROM sessions WHERE user_id = $1', [row.user_id]);
+    return sendJson(res, 200, { ok: true });
   }
 
   if (req.method === 'POST' && pathname === '/api/auth/logout') {
@@ -208,14 +319,156 @@ async function handleApi(req, res, url) {
 
   const user = await requireUser(req);
 
+  if (req.method === 'POST' && pathname === '/api/auth/change-password') {
+    const input = await readJson(req);
+    const newPassword = cleanPassword(input.newPassword);
+    const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [user.id]);
+    if (!(await verifySecret(input.currentPassword || '', rows[0].password_hash))) {
+      throw new HttpError(401, 'Mot de passe actuel incorrect.');
+    }
+    await query(
+      'UPDATE users SET password_hash = $1, password_changed_at = now() WHERE id = $2',
+      [await hashSecret(newPassword), user.id],
+    );
+    // Les autres sessions sont invalidées, la session courante reste ouverte.
+    const token = parseCookies(req).sid;
+    await query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [user.id, tokenHash(token)]);
+    await query('DELETE FROM password_reset_tokens WHERE user_id = $1', [user.id]);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/change-email') {
+    const input = await readJson(req);
+    const email = cleanEmail(input.email);
+    const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [user.id]);
+    if (!(await verifySecret(input.password || '', rows[0].password_hash))) {
+      throw new HttpError(401, 'Mot de passe incorrect.');
+    }
+    try {
+      const updated = await query(
+        `UPDATE users SET email = $1, email_normalized = $2 WHERE id = $3
+         RETURNING id, username, role, email`,
+        [email, email ? email.toLowerCase() : null, user.id],
+      );
+      return sendJson(res, 200, { user: publicUser(updated.rows[0]) });
+    } catch (error) {
+      if (error.code === '23505') throw new HttpError(409, 'Cette adresse e-mail est déjà utilisée.');
+      throw error;
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/recovery-code') {
+    const input = await readJson(req);
+    const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [user.id]);
+    if (!(await verifySecret(input.password || '', rows[0].password_hash))) {
+      throw new HttpError(401, 'Mot de passe incorrect.');
+    }
+    const recoveryCode = generateRecoveryCode();
+    await query('UPDATE users SET recovery_code_hash = $1 WHERE id = $2',
+      [await hashSecret(normalizeRecoveryCode(recoveryCode)), user.id]);
+    return sendJson(res, 200, { recoveryCode });
+  }
+
+  throw new HttpError(404, 'Route introuvable.');
+}
+
+async function handleAdmin(req, res, pathname) {
+  const admin = await requireAdmin(req);
+
+  if (req.method === 'GET' && pathname === '/api/admin/users') {
+    const { rows } = await query(
+      `SELECT u.id, u.username, u.email, u.role, u.disabled_at, u.created_at,
+         (SELECT count(*) FROM notes n WHERE n.owner_id = u.id)::int AS notes_count,
+         (SELECT count(*) FROM note_shares s WHERE s.user_id = u.id)::int AS shares_received,
+         (SELECT count(*) FROM note_shares s JOIN notes n ON n.id = s.note_id
+           WHERE n.owner_id = u.id)::int AS shares_given
+       FROM users u ORDER BY u.created_at, u.id`,
+    );
+    return sendJson(res, 200, {
+      users: rows.map((r) => ({
+        id: Number(r.id),
+        username: r.username,
+        email: r.email || null,
+        role: r.role,
+        disabled: Boolean(r.disabled_at),
+        createdAt: r.created_at,
+        notesCount: r.notes_count,
+        sharesReceived: r.shares_received,
+        sharesGiven: r.shares_given,
+      })),
+    });
+  }
+
+  const userMatch = pathname.match(/^\/api\/admin\/users\/(\d+)$/);
+  if (userMatch && req.method === 'PATCH') {
+    const input = await readJson(req);
+    if (typeof input.disabled !== 'boolean') throw new HttpError(400, 'Champ « disabled » booléen requis.');
+    if (Number(userMatch[1]) === Number(admin.id) && input.disabled) {
+      throw new HttpError(400, 'Vous ne pouvez pas désactiver votre propre compte admin.');
+    }
+    const { rows } = await query(
+      'UPDATE users SET disabled_at = CASE WHEN $1 THEN now() ELSE NULL END WHERE id = $2 RETURNING id, username, disabled_at',
+      [input.disabled, userMatch[1]],
+    );
+    if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable.');
+    if (input.disabled) await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
+    return sendJson(res, 200, { user: { id: Number(rows[0].id), username: rows[0].username, disabled: Boolean(rows[0].disabled_at) } });
+  }
+
+  if (userMatch && req.method === 'DELETE') {
+    if (Number(userMatch[1]) === Number(admin.id)) {
+      throw new HttpError(400, 'Vous ne pouvez pas supprimer votre propre compte admin.');
+    }
+    const { rows } = await query('DELETE FROM users WHERE id = $1 RETURNING id, username', [userMatch[1]]);
+    if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable.');
+    return sendJson(res, 200, { ok: true, deleted: { id: Number(rows[0].id), username: rows[0].username } });
+  }
+
+  const resetMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/reset-password$/);
+  if (resetMatch && req.method === 'POST') {
+    const input = await readJson(req);
+    const mode = input.mode === 'temporary-password' ? 'temporary-password' : 'recovery-code';
+    const { rows } = await query('SELECT id, username FROM users WHERE id = $1', [resetMatch[1]]);
+    if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable.');
+    await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
+    if (mode === 'temporary-password') {
+      const temporaryPassword = generateTemporaryPassword();
+      await query(
+        'UPDATE users SET password_hash = $1, password_changed_at = now() WHERE id = $2',
+        [await hashSecret(temporaryPassword), rows[0].id],
+      );
+      return sendJson(res, 200, { ok: true, mode, temporaryPassword });
+    }
+    const recoveryCode = generateRecoveryCode();
+    await query('UPDATE users SET recovery_code_hash = $1 WHERE id = $2',
+      [await hashSecret(normalizeRecoveryCode(recoveryCode)), rows[0].id]);
+    return sendJson(res, 200, { ok: true, mode, recoveryCode });
+  }
+
+  throw new HttpError(404, 'Route introuvable.');
+}
+
+async function handleApi(req, res, url) {
+  const { pathname } = url;
+
+  if (req.method === 'GET' && pathname === '/api/health') {
+    await query('SELECT 1');
+    return sendJson(res, 200, { ok: true });
+  }
+  if (pathname.startsWith('/api/auth/')) return handleAuth(req, res, pathname);
+  if (pathname.startsWith('/api/admin/')) return handleAdmin(req, res, pathname);
+
+  const user = await requireUser(req);
+
   if (req.method === 'GET' && pathname === '/api/me') {
-    return sendJson(res, 200, { user: { id: Number(user.id), username: user.username } });
+    return sendJson(res, 200, { user: publicUser(user) });
   }
 
   if (req.method === 'GET' && pathname === '/api/users') {
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
     const { rows } = await query(
-      `SELECT id, username FROM users WHERE id <> $1 AND username_normalized LIKE $2
+      `SELECT id, username FROM users
+       WHERE id <> $1 AND disabled_at IS NULL AND username_normalized LIKE $2
        ORDER BY username LIMIT 50`,
       [user.id, `%${q.replaceAll('%', '\\%').replaceAll('_', '\\_')}%`],
     );
@@ -284,7 +537,10 @@ async function handleApi(req, res, url) {
     if (note.relation !== 'owner') throw new HttpError(403, 'Seul le propriétaire peut partager cette note.');
     const input = await readJson(req);
     const username = cleanUsername(input.username);
-    const { rows } = await query('SELECT id, username FROM users WHERE username_normalized = $1', [username.toLowerCase()]);
+    const { rows } = await query(
+      'SELECT id, username FROM users WHERE username_normalized = $1 AND disabled_at IS NULL',
+      [username.toLowerCase()],
+    );
     if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable.');
     if (Number(rows[0].id) === Number(user.id)) throw new HttpError(400, 'Vous êtes déjà propriétaire de cette note.');
     await query('INSERT INTO note_shares(note_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [note.id, rows[0].id]);
@@ -313,8 +569,12 @@ async function handleApi(req, res, url) {
 const staticFiles = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/admin': ['admin.html', 'text/html; charset=utf-8'],
+  '/reset-password': ['index.html', 'text/html; charset=utf-8'],
+  '/admin.html': ['admin.html', 'text/html; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/admin.js': ['admin.js', 'text/javascript; charset=utf-8'],
 };
 
 const server = createServer(async (req, res) => {

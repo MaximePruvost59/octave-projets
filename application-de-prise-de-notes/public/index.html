@@ -13,20 +13,37 @@
       <div><p class="eyebrow">Octave Notes</p><h1>Mes notes</h1></div>
       <div id="sessionBox" class="session hidden">
         <span id="currentUser"></span>
+        <a id="adminLink" class="btn ghost hidden" href="/admin">Admin</a>
+        <button id="accountBtn" class="btn ghost" type="button">Mon compte</button>
         <button id="logoutBtn" class="btn ghost" type="button">Déconnexion</button>
       </div>
     </header>
 
     <section id="authView" class="auth glass">
       <h2 id="authTitle">Connexion</h2>
-      <p class="muted">Retrouvez vos notes et celles partagées avec vous.</p>
+      <p id="authIntro" class="muted">Retrouvez vos notes et celles partagées avec vous.</p>
       <form id="authForm">
-        <label>Nom d’utilisateur<input id="username" autocomplete="username" required minlength="3" maxlength="40"></label>
-        <label>Mot de passe<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
+        <label id="usernameLabel">Nom d’utilisateur<input id="username" autocomplete="username" required minlength="3" maxlength="40"></label>
+        <label id="emailLabel" class="hidden">Adresse e-mail (optionnel)<input id="email" type="email" autocomplete="email" maxlength="254" placeholder="vous@exemple.fr"></label>
+        <label id="passwordLabel">Mot de passe<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
+        <label id="recoveryLabel" class="hidden">Code de récupération<input id="recoveryCode" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
         <p id="authError" class="error" role="alert"></p>
+        <p id="authOk" class="ok" role="status"></p>
         <button id="authSubmit" class="btn primary wide" type="submit">Se connecter</button>
       </form>
-      <button id="toggleAuth" class="link" type="button">Pas encore de compte ? S’inscrire</button>
+      <div class="auth-links">
+        <button id="toggleAuth" class="link" type="button">Pas encore de compte ? S’inscrire</button>
+        <button id="toggleReset" class="link" type="button">Mot de passe oublié ?</button>
+        <button id="toggleRecovery" class="link hidden" type="button">Utiliser mon code de récupération</button>
+      </div>
+    </section>
+
+    <section id="recoveryView" class="auth glass hidden">
+      <h2>Votre code de récupération</h2>
+      <p class="muted">Notez ce code en lieu sûr : il ne sera <strong>plus jamais affiché</strong>. Il permet de réinitialiser votre mot de passe en cas d’oubli.</p>
+      <p id="recoveryCodeDisplay" class="recovery-code"></p>
+      <button id="copyRecoveryBtn" class="btn wide" type="button">Copier le code</button>
+      <button id="recoveryDoneBtn" class="btn primary wide" type="button">Je l’ai noté, continuer</button>
     </section>
 
     <section id="appView" class="hidden">
@@ -42,6 +59,35 @@
       <p id="sharedEmpty" class="empty glass hidden">Aucune note partagée avec vous.</p>
     </section>
   </main>
+
+  <dialog id="accountDialog" class="glass-dialog">
+    <div class="dialog-head">
+      <h2>Mon compte</h2>
+      <button id="closeAccount" class="icon-btn" type="button" aria-label="Fermer">×</button>
+    </div>
+    <form id="changePasswordForm">
+      <h3>Changer le mot de passe</h3>
+      <label>Mot de passe actuel<input id="currentPassword" type="password" autocomplete="current-password" required></label>
+      <label>Nouveau mot de passe<input id="newPassword" type="password" autocomplete="new-password" required minlength="8"></label>
+      <button class="btn primary" type="submit">Changer le mot de passe</button>
+    </form>
+    <form id="changeEmailForm">
+      <h3>Adresse e-mail</h3>
+      <p class="muted">Optionnelle : elle permet de réinitialiser votre mot de passe par e-mail. Laissez vide pour la retirer.</p>
+      <label>Adresse e-mail<input id="accountEmail" type="email" autocomplete="email" maxlength="254" placeholder="vous@exemple.fr"></label>
+      <label>Mot de passe<input id="emailPassword" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary" type="submit">Enregistrer l’e-mail</button>
+    </form>
+    <form id="regenRecoveryForm">
+      <h3>Code de récupération</h3>
+      <p class="muted">Génère un nouveau code et invalide l’ancien. Il sera affiché une seule fois.</p>
+      <label>Mot de passe<input id="regenPassword" type="password" autocomplete="current-password" required></label>
+      <p id="newRecoveryCode" class="recovery-code hidden"></p>
+      <button class="btn" type="submit">Régénérer le code</button>
+    </form>
+    <p id="accountError" class="error" role="alert"></p>
+    <p id="accountOk" class="ok" role="status"></p>
+  </dialog>
 
   <dialog id="editor" class="glass-dialog">
     <form id="editorForm" method="dialog">

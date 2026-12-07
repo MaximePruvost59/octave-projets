@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administration — Octave Notes</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"></div>
+  <main class="shell">
+    <header class="topbar glass">
+      <div><p class="eyebrow">Octave Notes</p><h1>Administration</h1></div>
+      <div id="sessionBox" class="session hidden">
+        <span id="currentUser"></span>
+        <a class="btn ghost" href="/">Mes notes</a>
+        <button id="logoutBtn" class="btn ghost" type="button">Déconnexion</button>
+      </div>
+    </header>
+
+    <section id="loginView" class="auth glass hidden">
+      <h2>Connexion admin</h2>
+      <p class="muted">Connectez-vous avec le compte administrateur.</p>
+      <form id="loginForm">
+        <label>Nom d’utilisateur<input id="username" autocomplete="username" required minlength="3" maxlength="40"></label>
+        <label>Mot de passe<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
+        <p id="loginError" class="error" role="alert"></p>
+        <button class="btn primary wide" type="submit">Se connecter</button>
+      </form>
+    </section>
+
+    <section id="forbiddenView" class="auth glass hidden">
+      <h2>Accès refusé</h2>
+      <p class="muted">Ce compte n’a pas le rôle administrateur.</p>
+      <a class="btn primary wide" href="/">Retour à mes notes</a>
+    </section>
+
+    <section id="adminView" class="hidden">
+      <div class="toolbar glass">
+        <input id="search" type="search" placeholder="Filtrer les utilisateurs…" aria-label="Filtrer">
+        <button id="refreshBtn" class="btn" type="button">Actualiser</button>
+      </div>
+      <p id="adminError" class="error" role="alert"></p>
+      <div class="table-wrap glass">
+        <table>
+          <thead>
+            <tr>
+              <th>Utilisateur</th><th>Rôle</th><th>État</th><th>Notes</th>
+              <th>Partages reçus</th><th>Partages donnés</th><th>Créé le</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="usersBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="secretDialog" class="glass-dialog">
+    <div class="dialog-head">
+      <h2 id="secretTitle">Secret généré</h2>
+      <button id="closeSecret" class="icon-btn" type="button" aria-label="Fermer">×</button>
+    </div>
+    <p class="muted">Transmettez-le à l’utilisateur en lieu sûr : il ne sera plus affiché.</p>
+    <p id="secretValue" class="recovery-code"></p>
+    <button id="copySecretBtn" class="btn primary wide" type="button">Copier</button>
+  </dialog>
+  <script src="/admin.js" defer></script>
+</body>
+</html>

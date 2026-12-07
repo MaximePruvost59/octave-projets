@@ -1,0 +1,606 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { chmod, cp, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const pgPort = 55432;
+const httpPort = 3317;
+const base = `http://127.0.0.1:${httpPort}`;
+const databaseUrl = `postgres://notes:notes-test@127.0.0.1:${pgPort}/notes_test`;
+
+let pg;
+let pgDir;
+let server;
+let seedAdmin;
+let pool;
+let embeddedTmpRoot;
+let mailCaptureFile;
+
+function runNode(args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { cwd: root, env: { ...process.env, ...env } });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`exit ${code}: ${out}`))));
+  });
+}
+
+async function request(pathname, { method = 'GET', body, cookie } = {}) {
+  const response = await fetch(`${base}${pathname}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  return { status: response.status, data, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+}
+
+async function capturedMails() {
+  const content = await readFile(mailCaptureFile, 'utf8').catch(() => '');
+  return content.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+}
+
+function tokenFromMail(mail) {
+  const match = mail.text.match(/reset-password\?token=([A-Za-z0-9_-]+)/);
+  assert.ok(match, 'lien de reset présent dans l’e-mail');
+  return match[1];
+}
+
+async function loadEmbeddedPostgres() {
+  // En root, embedded-postgres lance les binaires sous un utilisateur
+  // « postgres » dédié, qui ne peut pas toujours traverser le répertoire du
+  // projet. On copie alors les paquets embarqués dans un dossier temporaire
+  // accessible, et on importe la copie.
+  if (process.getuid?.() !== 0) return (await import('embedded-postgres')).default;
+  process.umask(0o022);
+  const tmpRoot = await mkdtemp(path.join(tmpdir(), 'notes-embedded-'));
+  embeddedTmpRoot = tmpRoot;
+  const modulesDir = path.join(tmpRoot, 'node_modules');
+  await cp(path.join(root, 'node_modules'), modulesDir, { recursive: true, verbatimSymlinks: true });
+  await chmod(tmpRoot, 0o755);
+  await chmod(modulesDir, 0o755);
+  const binRoot = path.join(modulesDir, '@embedded-postgres');
+  const makeAccessible = async (dir) => {
+    await chmod(dir, 0o755).catch(() => {});
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const target = path.join(dir, entry.name);
+      if (entry.isDirectory()) await makeAccessible(target);
+      else await chmod(target, 0o755).catch(() => {});
+    }
+  };
+  await makeAccessible(binRoot);
+  const entry = path.join(modulesDir, 'embedded-postgres', 'dist', 'index.js');
+  return (await import(`file://${entry}`)).default;
+}
+
+before(async () => {
+  const EmbeddedPostgres = await loadEmbeddedPostgres();
+  pgDir = await mkdtemp(path.join(tmpdir(), 'notes-pg-'));
+  pg = new EmbeddedPostgres({
+    databaseDir: pgDir, user: 'notes', password: 'notes-test', port: pgPort, persistent: false,
+    createPostgresUser: true,
+  });
+  await pg.initialise();
+  await pg.start();
+  await pg.createDatabase('notes_test');
+  await runNode(['src/migrate.js'], { DATABASE_URL: databaseUrl });
+  // Deuxième passage : les migrations sont idempotentes.
+  await runNode(['src/migrate.js'], { DATABASE_URL: databaseUrl });
+
+  process.env.DATABASE_URL = databaseUrl;
+  ({ seedAdmin } = await import('../src/seed-admin.js'));
+  ({ pool } = await import('../src/db.js'));
+
+  mailCaptureFile = path.join(await mkdtemp(path.join(tmpdir(), 'notes-mail-')), 'capture.jsonl');
+  server = spawn(process.execPath, ['src/server.js'], {
+    cwd: root,
+    env: {
+      ...process.env, DATABASE_URL: databaseUrl, PORT: String(httpPort),
+      // Transport de test : les e-mails sont capturés dans un fichier,
+      // aucun envoi réel. APP_BASE_URL fixe le lien de reset.
+      MAIL_CAPTURE_FILE: mailCaptureFile, APP_BASE_URL: base,
+      SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', MAIL_FROM: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  for (let i = 0; i < 50; i += 1) {
+    try {
+      const res = await fetch(`${base}/api/health`);
+      if (res.ok) return;
+    } catch { /* pas encore prêt */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error('Le serveur de test ne démarre pas.');
+});
+
+after(async () => {
+  server?.kill('SIGTERM');
+  await pool?.end().catch(() => {});
+  await pg?.stop().catch(() => {});
+  if (pgDir) await rm(pgDir, { recursive: true, force: true });
+  if (embeddedTmpRoot) await rm(embeddedTmpRoot, { recursive: true, force: true });
+});
+
+const suffix = Date.now().toString(36);
+const alice = `Alice_${suffix}`;
+const bob = `bob_${suffix}`;
+const password = 'mot-de-passe-de-test';
+let aliceCookie;
+let aliceRecovery;
+let bobCookie;
+let bobId;
+let noteId;
+
+test('inscription : compte créé, code de récupération affiché une fois', async () => {
+  const res = await request('/api/auth/register', { method: 'POST', body: { username: alice, password } });
+  assert.equal(res.status, 201);
+  assert.equal(res.data.user.username, alice);
+  assert.equal(res.data.user.role, 'user');
+  assert.match(res.data.recoveryCode, /^[A-Z2-9]{5}(-[A-Z2-9]{5}){3}$/);
+  aliceRecovery = res.data.recoveryCode;
+  aliceCookie = res.cookie;
+  assert.ok(aliceCookie);
+});
+
+test('username unique, insensible à la casse', async () => {
+  const res = await request('/api/auth/register', {
+    method: 'POST', body: { username: alice.toUpperCase(), password },
+  });
+  assert.equal(res.status, 409);
+});
+
+test('inscription invalide rejetée', async () => {
+  assert.equal((await request('/api/auth/register', { method: 'POST', body: { username: 'ab', password } })).status, 400);
+  assert.equal((await request('/api/auth/register', { method: 'POST', body: { username: `x_${suffix}`, password: 'court' } })).status, 400);
+});
+
+test('connexion : mauvais mot de passe refusé, bon accepté, casse libre', async () => {
+  const bad = await request('/api/auth/login', { method: 'POST', body: { username: alice, password: 'mauvais-mot-de-passe' } });
+  assert.equal(bad.status, 401);
+  const ok = await request('/api/auth/login', { method: 'POST', body: { username: alice.toLowerCase(), password } });
+  assert.equal(ok.status, 200);
+  aliceCookie = ok.cookie;
+  const me = await request('/api/me', { cookie: aliceCookie });
+  assert.equal(me.data.user.username, alice);
+});
+
+test('routes protégées sans session : 401', async () => {
+  assert.equal((await request('/api/notes')).status, 401);
+  assert.equal((await request('/api/me')).status, 401);
+});
+
+test('CRUD notes, épinglage et recherche', async () => {
+  const bobReg = await request('/api/auth/register', { method: 'POST', body: { username: bob, password } });
+  assert.equal(bobReg.status, 201);
+  bobCookie = bobReg.cookie;
+  bobId = bobReg.data.user.id;
+
+  const created = await request('/api/notes', {
+    method: 'POST', cookie: aliceCookie,
+    body: { title: 'Courses', body: 'Acheter des bananes' },
+  });
+  assert.equal(created.status, 201);
+  noteId = created.data.note.id;
+
+  const edited = await request(`/api/notes/${noteId}`, {
+    method: 'PATCH', cookie: aliceCookie, body: { body: 'Acheter des bananes et du café' },
+  });
+  assert.equal(edited.status, 200);
+  assert.match(edited.data.note.body, /café/);
+
+  const pinned = await request(`/api/notes/${noteId}`, {
+    method: 'PATCH', cookie: aliceCookie, body: { pinned: true },
+  });
+  assert.equal(pinned.data.note.pinned, true);
+
+  const search = await request('/api/notes?q=banane', { cookie: aliceCookie });
+  assert.ok(search.data.mine.some((n) => n.id === noteId));
+  const noResult = await request('/api/notes?q=introuvable-xyz', { cookie: aliceCookie });
+  assert.equal(noResult.data.mine.length, 0);
+
+  // Isolation : Bob ne voit pas la note d’Alice.
+  const bobList = await request('/api/notes', { cookie: bobCookie });
+  assert.equal(bobList.data.mine.length, 0);
+  assert.equal(bobList.data.shared.length, 0);
+});
+
+test('partage : visibilité, modification par le destinataire, autorisations', async () => {
+  const share = await request(`/api/notes/${noteId}/shares`, {
+    method: 'POST', cookie: aliceCookie, body: { username: bob.toUpperCase() },
+  });
+  assert.equal(share.status, 201);
+
+  const bobList = await request('/api/notes', { cookie: bobCookie });
+  assert.ok(bobList.data.shared.some((n) => n.id === noteId));
+
+  const aliceList = await request('/api/notes', { cookie: aliceCookie });
+  const mine = aliceList.data.mine.find((n) => n.id === noteId);
+  assert.deepEqual(mine.sharedWith.map((u) => u.username), [bob]);
+
+  const edit = await request(`/api/notes/${noteId}`, {
+    method: 'PATCH', cookie: bobCookie, body: { body: 'Modifié par Bob' },
+  });
+  assert.equal(edit.status, 200);
+  assert.equal((await request(`/api/notes/${noteId}`, { method: 'DELETE', cookie: bobCookie })).status, 403);
+  assert.equal((await request(`/api/notes/${noteId}`, {
+    method: 'PATCH', cookie: bobCookie, body: { pinned: false },
+  })).status, 403);
+  assert.equal((await request(`/api/notes/${noteId}/shares`, {
+    method: 'POST', cookie: bobCookie, body: { username: alice },
+  })).status, 403);
+});
+
+test('quitter un partage puis re-partager et retirer', async () => {
+  assert.equal((await request(`/api/notes/${noteId}/shares/me`, { method: 'DELETE', cookie: bobCookie })).status, 200);
+  let bobList = await request('/api/notes', { cookie: bobCookie });
+  assert.equal(bobList.data.shared.length, 0);
+
+  await request(`/api/notes/${noteId}/shares`, { method: 'POST', cookie: aliceCookie, body: { username: bob } });
+  assert.equal((await request(`/api/notes/${noteId}/shares/${bobId}`, { method: 'DELETE', cookie: aliceCookie })).status, 200);
+  bobList = await request('/api/notes', { cookie: bobCookie });
+  assert.equal(bobList.data.shared.length, 0);
+});
+
+test('changement de mot de passe connecté : autres sessions invalidées', async () => {
+  const second = await request('/api/auth/login', { method: 'POST', body: { username: alice, password } });
+  const wrong = await request('/api/auth/change-password', {
+    method: 'POST', cookie: aliceCookie,
+    body: { currentPassword: 'pas-le-bon', newPassword: 'nouveau-mot-de-passe' },
+  });
+  assert.equal(wrong.status, 401);
+  const ok = await request('/api/auth/change-password', {
+    method: 'POST', cookie: aliceCookie,
+    body: { currentPassword: password, newPassword: 'nouveau-mot-de-passe' },
+  });
+  assert.equal(ok.status, 200);
+  assert.equal((await request('/api/me', { cookie: second.cookie })).status, 401);
+  assert.equal((await request('/api/me', { cookie: aliceCookie })).status, 200);
+  assert.equal((await request('/api/auth/login', {
+    method: 'POST', body: { username: alice, password },
+  })).status, 401);
+});
+
+test('reset via code de récupération : rotation et invalidation des sessions', async () => {
+  const bad = await request('/api/auth/reset-password', {
+    method: 'POST',
+    body: { username: alice, recoveryCode: 'AAAAA-AAAAA-AAAAA-AAAAA', newPassword: 'encore-un-mot-de-passe' },
+  });
+  assert.equal(bad.status, 401);
+
+  const ok = await request('/api/auth/reset-password', {
+    method: 'POST',
+    body: { username: alice, recoveryCode: aliceRecovery.toLowerCase(), newPassword: 'encore-un-mot-de-passe' },
+  });
+  assert.equal(ok.status, 200);
+  assert.match(ok.data.recoveryCode, /^[A-Z2-9]{5}(-[A-Z2-9]{5}){3}$/);
+  assert.notEqual(ok.data.recoveryCode, aliceRecovery);
+  // Session précédente invalidée.
+  assert.equal((await request('/api/me', { cookie: aliceCookie })).status, 401);
+  // L’ancien code ne fonctionne plus.
+  const reuse = await request('/api/auth/reset-password', {
+    method: 'POST',
+    body: { username: alice, recoveryCode: aliceRecovery, newPassword: 'autre-mot-de-passe' },
+  });
+  assert.equal(reuse.status, 401);
+  aliceRecovery = ok.data.recoveryCode;
+  const login = await request('/api/auth/login', {
+    method: 'POST', body: { username: alice, password: 'encore-un-mot-de-passe' },
+  });
+  assert.equal(login.status, 200);
+  aliceCookie = login.cookie;
+});
+
+test('régénération du code de récupération connecté', async () => {
+  const wrong = await request('/api/auth/recovery-code', {
+    method: 'POST', cookie: aliceCookie, body: { password: 'pas-le-bon' },
+  });
+  assert.equal(wrong.status, 401);
+  const ok = await request('/api/auth/recovery-code', {
+    method: 'POST', cookie: aliceCookie, body: { password: 'encore-un-mot-de-passe' },
+  });
+  assert.equal(ok.status, 200);
+  assert.notEqual(ok.data.recoveryCode, aliceRecovery);
+  aliceRecovery = ok.data.recoveryCode;
+});
+
+
+const carol = `carol_${suffix}`;
+const carolEmail = `Carol_${suffix}@Exemple.fr`;
+let carolCookie;
+
+test('inscription avec e-mail, unicité insensible à la casse, format validé', async () => {
+  const res = await request('/api/auth/register', {
+    method: 'POST', body: { username: carol, password, email: carolEmail },
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.data.user.email, carolEmail);
+  carolCookie = res.cookie;
+
+  const dup = await request('/api/auth/register', {
+    method: 'POST',
+    body: { username: `dave_${suffix}`, password, email: carolEmail.toLowerCase() },
+  });
+  assert.equal(dup.status, 409);
+  assert.match(dup.data.error, /e-mail/);
+
+  const bad = await request('/api/auth/register', {
+    method: 'POST', body: { username: `erin_${suffix}`, password, email: 'pas-un-email' },
+  });
+  assert.equal(bad.status, 400);
+
+  // Sans e-mail : toujours possible (alice/bob ci-dessus), email null.
+  const me = await request('/api/me', { cookie: aliceCookie });
+  assert.equal(me.data.user.email, null);
+});
+
+test('Mon compte : modifier puis retirer puis remettre l’e-mail', async () => {
+  const wrong = await request('/api/auth/change-email', {
+    method: 'POST', cookie: carolCookie,
+    body: { email: `autre_${suffix}@exemple.fr`, password: 'pas-le-bon' },
+  });
+  assert.equal(wrong.status, 401);
+
+  const invalid = await request('/api/auth/change-email', {
+    method: 'POST', cookie: carolCookie, body: { email: 'invalide', password },
+  });
+  assert.equal(invalid.status, 400);
+
+  const removed = await request('/api/auth/change-email', {
+    method: 'POST', cookie: carolCookie, body: { email: '', password },
+  });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.data.user.email, null);
+
+  const restored = await request('/api/auth/change-email', {
+    method: 'POST', cookie: carolCookie, body: { email: carolEmail, password },
+  });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.user.email, carolEmail);
+  const me = await request('/api/me', { cookie: carolCookie });
+  assert.equal(me.data.user.email, carolEmail);
+});
+
+test('forgot-password : réponse neutre, e-mail capturé, ancien jeton invalidé', async () => {
+  const config = await request('/api/auth/config');
+  assert.equal(config.data.emailResetAvailable, true);
+
+  const unknown = await request('/api/auth/forgot-password', {
+    method: 'POST', body: { identifier: `personne_${suffix}@exemple.fr` },
+  });
+  assert.equal(unknown.status, 200);
+  // Compte sans e-mail : même réponse, aucun envoi.
+  const noEmail = await request('/api/auth/forgot-password', {
+    method: 'POST', body: { identifier: alice },
+  });
+  assert.equal(noEmail.status, 200);
+  assert.equal(noEmail.data.message, unknown.data.message);
+  assert.equal((await capturedMails()).length, 0);
+
+  const byUsername = await request('/api/auth/forgot-password', {
+    method: 'POST', body: { identifier: carol.toUpperCase() },
+  });
+  assert.equal(byUsername.status, 200);
+  assert.equal(byUsername.data.message, unknown.data.message);
+  let mails = await capturedMails();
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].to, carolEmail);
+  assert.match(mails[0].subject, /Réinitialisation/);
+  const firstToken = tokenFromMail(mails[0]);
+
+  // Deuxième demande (par e-mail, casse libre) : le premier jeton tombe.
+  const byEmail = await request('/api/auth/forgot-password', {
+    method: 'POST', body: { identifier: carolEmail.toLowerCase() },
+  });
+  assert.equal(byEmail.status, 200);
+  mails = await capturedMails();
+  assert.equal(mails.length, 2);
+  const secondToken = tokenFromMail(mails[1]);
+  assert.notEqual(secondToken, firstToken);
+
+  const stale = await request('/api/auth/reset-password-token', {
+    method: 'POST', body: { token: firstToken, newPassword: 'mot-de-passe-carol-2' },
+  });
+  assert.equal(stale.status, 400);
+});
+
+test('reset par jeton e-mail : sessions invalidées, usage unique', async () => {
+  const mails = await capturedMails();
+  const token = tokenFromMail(mails[mails.length - 1]);
+
+  const ok = await request('/api/auth/reset-password-token', {
+    method: 'POST', body: { token, newPassword: 'mot-de-passe-carol-2' },
+  });
+  assert.equal(ok.status, 200);
+  // Session précédente invalidée, ancien mot de passe refusé.
+  assert.equal((await request('/api/me', { cookie: carolCookie })).status, 401);
+  assert.equal((await request('/api/auth/login', {
+    method: 'POST', body: { username: carol, password },
+  })).status, 401);
+  const login = await request('/api/auth/login', {
+    method: 'POST', body: { username: carol, password: 'mot-de-passe-carol-2' },
+  });
+  assert.equal(login.status, 200);
+  carolCookie = login.cookie;
+
+  // Réutilisation du même jeton : refusée.
+  const reuse = await request('/api/auth/reset-password-token', {
+    method: 'POST', body: { token, newPassword: 'mot-de-passe-carol-3' },
+  });
+  assert.equal(reuse.status, 400);
+  // Jeton inventé : refusé aussi.
+  const forged = await request('/api/auth/reset-password-token', {
+    method: 'POST', body: { token: 'jeton-invente', newPassword: 'mot-de-passe-carol-3' },
+  });
+  assert.equal(forged.status, 400);
+});
+
+test('reset par jeton expiré : refusé', async () => {
+  await request('/api/auth/forgot-password', { method: 'POST', body: { identifier: carol } });
+  const mails = await capturedMails();
+  const token = tokenFromMail(mails[mails.length - 1]);
+  const hash = createHash('sha256').update(token).digest('hex');
+  await pool.query(
+    "UPDATE password_reset_tokens SET expires_at = now() - interval '1 minute' WHERE token_hash = $1",
+    [hash],
+  );
+  const res = await request('/api/auth/reset-password-token', {
+    method: 'POST', body: { token, newPassword: 'mot-de-passe-carol-3' },
+  });
+  assert.equal(res.status, 400);
+  assert.match(res.data.error, /expiré/);
+});
+
+test('sans SMTP : réponse neutre, aucun envoi, code de récupération intact', async () => {
+  const port2 = httpPort + 1;
+  const env2 = { ...process.env, DATABASE_URL: databaseUrl, PORT: String(port2) };
+  delete env2.MAIL_CAPTURE_FILE;
+  delete env2.SMTP_HOST; delete env2.SMTP_USER; delete env2.SMTP_PASS; delete env2.MAIL_FROM;
+  const server2 = spawn(process.execPath, ['src/server.js'], {
+    cwd: root, env: env2, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  try {
+    for (let i = 0; i < 50; i += 1) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${port2}/api/health`);
+        if (res.ok) break;
+      } catch { /* pas encore prêt */ }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    const config = await (await fetch(`http://127.0.0.1:${port2}/api/auth/config`)).json();
+    assert.equal(config.emailResetAvailable, false);
+
+    const before = (await capturedMails()).length;
+    const res = await fetch(`http://127.0.0.1:${port2}/api/auth/forgot-password`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: carol }),
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.match(data.message, /Si un compte correspond/);
+    assert.equal((await capturedMails()).length, before);
+  } finally {
+    server2.kill('SIGTERM');
+  }
+});
+
+test('accès admin refusé aux non-admins et aux anonymes', async () => {
+  assert.equal((await request('/api/admin/users')).status, 401);
+  assert.equal((await request('/api/admin/users', { cookie: aliceCookie })).status, 403);
+  assert.equal((await request(`/api/admin/users/${bobId}`, {
+    method: 'DELETE', cookie: aliceCookie,
+  })).status, 403);
+});
+
+let adminCookie;
+test('seed admin : création puis mise à jour idempotente', async () => {
+  const created = await seedAdmin({ username: 'admin', password: 'mot-de-passe-admin' });
+  assert.equal(created.created, true);
+  assert.match(created.recoveryCode, /^[A-Z2-9]{5}(-[A-Z2-9]{5}){3}$/);
+  const updated = await seedAdmin({ username: 'admin', password: 'mot-de-passe-admin-2' });
+  assert.equal(updated.created, false);
+  assert.equal(updated.recoveryCode, null);
+  const login = await request('/api/auth/login', {
+    method: 'POST', body: { username: 'admin', password: 'mot-de-passe-admin-2' },
+  });
+  assert.equal(login.status, 200);
+  assert.equal(login.data.user.role, 'admin');
+  adminCookie = login.cookie;
+});
+
+test('panel admin : liste des utilisateurs avec compteurs', async () => {
+  const res = await request('/api/admin/users', { cookie: adminCookie });
+  assert.equal(res.status, 200);
+  const aliceRow = res.data.users.find((u) => u.username === alice);
+  assert.ok(aliceRow);
+  assert.equal(aliceRow.notesCount, 1);
+  assert.equal(aliceRow.disabled, false);
+  const adminRow = res.data.users.find((u) => u.username === 'admin');
+  assert.equal(adminRow.role, 'admin');
+});
+
+test('admin : désactivation bloque connexion et sessions, réactivation restaure', async () => {
+  const disable = await request(`/api/admin/users/${bobId}`, {
+    method: 'PATCH', cookie: adminCookie, body: { disabled: true },
+  });
+  assert.equal(disable.status, 200);
+  assert.equal(disable.data.user.disabled, true);
+  assert.equal((await request('/api/me', { cookie: bobCookie })).status, 401);
+  assert.equal((await request('/api/auth/login', {
+    method: 'POST', body: { username: bob, password },
+  })).status, 403);
+
+  const enable = await request(`/api/admin/users/${bobId}`, {
+    method: 'PATCH', cookie: adminCookie, body: { disabled: false },
+  });
+  assert.equal(enable.status, 200);
+  const login = await request('/api/auth/login', { method: 'POST', body: { username: bob, password } });
+  assert.equal(login.status, 200);
+  bobCookie = login.cookie;
+});
+
+test('admin : nouveau code de récupération pour un utilisateur', async () => {
+  const res = await request(`/api/admin/users/${bobId}/reset-password`, {
+    method: 'POST', cookie: adminCookie, body: { mode: 'recovery-code' },
+  });
+  assert.equal(res.status, 200);
+  assert.match(res.data.recoveryCode, /^[A-Z2-9]{5}(-[A-Z2-9]{5}){3}$/);
+  assert.equal((await request('/api/me', { cookie: bobCookie })).status, 401);
+  const reset = await request('/api/auth/reset-password', {
+    method: 'POST',
+    body: { username: bob, recoveryCode: res.data.recoveryCode, newPassword: 'mot-de-passe-bob-2' },
+  });
+  assert.equal(reset.status, 200);
+});
+
+test('admin : mot de passe temporaire', async () => {
+  const res = await request(`/api/admin/users/${bobId}/reset-password`, {
+    method: 'POST', cookie: adminCookie, body: { mode: 'temporary-password' },
+  });
+  assert.equal(res.status, 200);
+  assert.ok(res.data.temporaryPassword.length >= 12);
+  const login = await request('/api/auth/login', {
+    method: 'POST', body: { username: bob, password: res.data.temporaryPassword },
+  });
+  assert.equal(login.status, 200);
+  bobCookie = login.cookie;
+});
+
+test('admin : ne peut ni se désactiver ni se supprimer', async () => {
+  const me = await request('/api/me', { cookie: adminCookie });
+  const id = me.data.user.id;
+  assert.equal((await request(`/api/admin/users/${id}`, {
+    method: 'PATCH', cookie: adminCookie, body: { disabled: true },
+  })).status, 400);
+  assert.equal((await request(`/api/admin/users/${id}`, { method: 'DELETE', cookie: adminCookie })).status, 400);
+});
+
+test('admin : suppression de compte en cascade', async () => {
+  const res = await request(`/api/admin/users/${bobId}`, { method: 'DELETE', cookie: adminCookie });
+  assert.equal(res.status, 200);
+  assert.equal((await request('/api/me', { cookie: bobCookie })).status, 401);
+  assert.equal((await request('/api/auth/login', {
+    method: 'POST', body: { username: bob, password },
+  })).status, 401);
+  const list = await request('/api/admin/users', { cookie: adminCookie });
+  assert.ok(!list.data.users.some((u) => u.id === bobId));
+  assert.equal((await request(`/api/admin/users/${bobId}`, { method: 'DELETE', cookie: adminCookie })).status, 404);
+});
+
+test('suppression de note par le propriétaire et déconnexion', async () => {
+  assert.equal((await request(`/api/notes/${noteId}`, { method: 'DELETE', cookie: aliceCookie })).status, 200);
+  assert.equal((await request('/api/auth/logout', { method: 'POST', cookie: aliceCookie, body: {} })).status, 200);
+  assert.equal((await request('/api/me', { cookie: aliceCookie })).status, 401);
+});
+
+test('page /admin servie', async () => {
+  const res = await fetch(`${base}/admin`);
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Administration/);
+});

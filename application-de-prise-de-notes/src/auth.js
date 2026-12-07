@@ -1,0 +1,78 @@
+import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
+import { promisify } from 'node:util';
+
+const scryptAsync = promisify(scrypt);
+
+export class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+export function cleanUsername(value) {
+  if (typeof value !== 'string') throw new HttpError(400, 'Nom d’utilisateur requis.');
+  const username = value.trim();
+  if (!/^[A-Za-z0-9_.-]{3,40}$/.test(username)) {
+    throw new HttpError(400, 'Nom d’utilisateur : 3 à 40 caractères (lettres, chiffres, _ . -).');
+  }
+  return username;
+}
+
+// E-mail optionnel : vide/absent -> null (inscription au seul username).
+// Validation de format simple ; l’unicité insensible à la casse est
+// assurée en base via email_normalized.
+export function cleanEmail(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw new HttpError(400, 'Adresse e-mail invalide.');
+  const email = value.trim();
+  if (!email) return null;
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    throw new HttpError(400, 'Adresse e-mail invalide.');
+  }
+  return email;
+}
+
+export function cleanPassword(value) {
+  if (typeof value !== 'string' || value.length < 8 || value.length > 200) {
+    throw new HttpError(400, 'Mot de passe : 8 caractères minimum.');
+  }
+  return value;
+}
+
+export async function hashSecret(secret) {
+  const salt = randomBytes(16);
+  const derived = await scryptAsync(secret, salt, 64, { N: 16384, r: 8, p: 1 });
+  return `scrypt$16384$8$1$${salt.toString('base64')}$${derived.toString('base64')}`;
+}
+
+export async function verifySecret(secret, stored) {
+  if (typeof secret !== 'string' || typeof stored !== 'string') return false;
+  const parts = stored.split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
+  const [, n, r, p, saltB64, hashB64] = parts;
+  const expected = Buffer.from(hashB64, 'base64');
+  if (!expected.length) return false;
+  const derived = await scryptAsync(secret, Buffer.from(saltB64, 'base64'), expected.length, {
+    N: Number(n), r: Number(r), p: Number(p),
+  });
+  return derived.length === expected.length && timingSafeEqual(derived, expected);
+}
+
+// Code de récupération lisible, affiché une seule fois à l’utilisateur.
+// Alphabet sans caractères ambigus (0/O, 1/I/L).
+const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function generateRecoveryCode() {
+  const bytes = randomBytes(20);
+  const chars = [...bytes].map((b) => RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length]);
+  return [0, 5, 10, 15].map((i) => chars.slice(i, i + 5).join('')).join('-');
+}
+
+export function normalizeRecoveryCode(value) {
+  if (typeof value !== 'string') return '';
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+export function generateTemporaryPassword() {
+  return randomBytes(12).toString('base64url');
+}
+
+export const tokenHash = (token) => createHash('sha256').update(token).digest('hex');

@@ -1,12 +1,16 @@
 # Application de prise de notes — Node.js + PostgreSQL
 
-Version autonome de l’application de notes : interface web en français au style **Liquid Glass**, back-end **Node.js** (API REST, sans framework) et vraie base de données **PostgreSQL** externe. La seule dépendance npm est le pilote `pg`.
+Version autonome de l’application de notes : interface web en français au style **Liquid Glass**, back-end **Node.js** (API REST, sans framework) et vraie base de données **PostgreSQL** externe. Les dépendances npm de production sont le pilote `pg` et `nodemailer` (envoi SMTP) ; `embedded-postgres` n’est qu’une devDependency pour les tests.
 
 ## Fonctionnalités
 
-- Inscription, connexion, déconnexion
+- Inscription simplement avec un **nom d’utilisateur unique** (insensible à la casse) et un mot de passe, connexion, déconnexion
 - Mots de passe hachés avec **scrypt** (sel aléatoire par utilisateur)
+- **Code de récupération** généré à l’inscription, affiché une seule fois, stocké haché en base : il permet de réinitialiser un mot de passe oublié (rotation du code après usage, invalidation de toutes les sessions). Régénérable depuis « Mon compte »
+- **E-mail optionnel** (à l’inscription ou dans « Mon compte », unique si renseigné) et **réinitialisation par e-mail** via SMTP : lien à usage unique valable 30 minutes, jeton stocké haché, réponse toujours neutre (pas d’énumération de comptes). Sans SMTP configuré, le code de récupération reste le repli
+- Changement de mot de passe connecté (les autres sessions sont fermées)
 - Sessions serveur stockées en base (jeton haché), cookie `httpOnly`, `SameSite=Lax`, `Secure` configurable
+- **Panel admin** sur `/admin`, réservé aux comptes avec le rôle `admin` : liste des utilisateurs avec nombre de notes/partages, désactivation/réactivation, nouveau code de récupération ou mot de passe temporaire, suppression de compte
 - Notes isolées par compte : créer, modifier, supprimer (avec confirmation), épingler, rechercher
 - Partage entre utilisateurs :
   - le propriétaire ajoute/retire des destinataires et voit la liste ;
@@ -21,17 +25,26 @@ application-de-prise-de-notes/
 ├── compose.yaml          # App + PostgreSQL pour le développement local
 ├── Dockerfile
 ├── migrations/
-│   └── 001_init.sql      # users, sessions, notes, note_shares
+│   ├── 001_init.sql      # users, sessions, notes, note_shares
+│   ├── 002_users_admin_recovery.sql  # rôle, code de récupération, désactivation
+│   └── 003_email_password_reset.sql  # e-mail optionnel, jetons de reset
 ├── public/               # Interface Liquid Glass (HTML/CSS/JS, sans build)
-│   ├── index.html
+│   ├── index.html        # Application
+│   ├── admin.html        # Panel d’administration (/admin)
 │   ├── styles.css
-│   └── app.js
+│   ├── app.js
+│   └── admin.js
 ├── src/
+│   ├── auth.js           # Hachage scrypt, codes de récupération, validation
+│   ├── mailer.js         # Envoi SMTP (reset par e-mail), inactif sans configuration
 │   ├── db.js             # Pool PostgreSQL (DATABASE_URL ou variables PG*)
 │   ├── migrate.js        # Applique les migrations SQL versionnées
-│   └── server.js         # Serveur HTTP, API REST, authentification
+│   ├── seed-admin.js     # Crée/met à jour le compte admin (variables d’environnement)
+│   └── server.js         # Serveur HTTP, API REST, authentification, API admin
 └── tests/
-    └── smoke.mjs         # Test HTTP de bout en bout
+    ├── unit.test.mjs     # Tests unitaires (auth, codes de récupération)
+    ├── app.test.mjs      # Tests d’intégration HTTP contre un vrai PostgreSQL
+    └── smoke.mjs         # Test HTTP de bout en bout (serveur déjà démarré)
 ```
 
 Les migrations sont suivies dans la table `schema_migrations` et appliquées sous verrou consultatif PostgreSQL, donc relancer `npm run migrate` est sans danger.
@@ -45,7 +58,7 @@ cd application-de-prise-de-notes
 docker compose up --build
 ```
 
-Puis ouvrez <http://localhost:3000>. Le conteneur applicatif lance les migrations au démarrage, puis le serveur. Les données PostgreSQL persistent dans le volume `notes-db`.
+Puis ouvrez <http://localhost:3000>. Le conteneur applicatif lance les migrations, le seed admin (si `ADMIN_USERNAME`/`ADMIN_PASSWORD` sont définis), puis le serveur. Les données PostgreSQL persistent dans le volume `notes-db`.
 
 Pour changer le mot de passe de développement de la base ou le port :
 
@@ -63,6 +76,7 @@ npm ci
 cp .env.example .env   # puis ajustez DATABASE_URL
 set -a; . ./.env; set +a
 npm run migrate
+npm run seed:admin   # optionnel, si ADMIN_USERNAME/ADMIN_PASSWORD sont définis
 npm start
 ```
 
@@ -77,6 +91,14 @@ L’application écoute sur `http://localhost:3000` (variable `PORT`).
 | `PORT` | Port HTTP du serveur | `3000` |
 | `COOKIE_SECURE` | `true` pour n’envoyer le cookie de session qu’en HTTPS | `false` |
 | `SESSION_DAYS` | Durée de vie des sessions en jours | `30` |
+| `ADMIN_USERNAME` | Nom du compte administrateur commun créé par `npm run seed:admin` | — |
+| `ADMIN_PASSWORD` | Mot de passe du compte admin (jamais commité, 8 caractères minimum) | — |
+| `APP_BASE_URL` | URL publique de l’application, utilisée dans les liens de reset par e-mail | `http://localhost:3000` |
+| `SMTP_HOST` | Serveur SMTP pour l’envoi des e-mails de reset (vide = envoi désactivé) | — |
+| `SMTP_PORT` | Port SMTP | `587` (`465` si `SMTP_SECURE=true`) |
+| `SMTP_SECURE` | `true` pour TLS implicite (port 465 en général) | `false` |
+| `SMTP_USER` / `SMTP_PASS` | Identifiants SMTP (jamais commités) | — |
+| `MAIL_FROM` | Adresse d’expédition des e-mails | `SMTP_USER` |
 
 Ne commitez jamais de vrai secret : `.env` est ignoré par Git, seul `.env.example` est versionné.
 
@@ -89,18 +111,50 @@ Ne commitez jamais de vrai secret : `.env` est ignoré par Git, seul `.env.examp
 
 Aucune donnée personnelle n’est incluse dans le code : les comptes se créent depuis l’écran d’inscription.
 
+## Compte administrateur et panel /admin
+
+Le panel d’administration est sur **`/admin`** et n’est accessible qu’aux comptes avec le rôle `admin`. Le compte admin commun se crée via l’environnement, jamais en dur dans le code :
+
+```bash
+ADMIN_USERNAME=admin ADMIN_PASSWORD='un-mot-de-passe-fort' npm run seed:admin
+```
+
+À la création, le script affiche une seule fois le code de récupération de l’admin. Relancer le seed avec le même nom réinitialise le mot de passe, réactive le compte et invalide ses sessions. Sans `ADMIN_USERNAME`/`ADMIN_PASSWORD`, le seed ne fait rien. Avec Docker Compose, définissez ces deux variables dans l’environnement : le conteneur lance le seed au démarrage.
+
+Depuis le panel : liste des utilisateurs (notes, partages reçus/donnés), désactivation/réactivation (la désactivation ferme les sessions et bloque la connexion), génération d’un nouveau code de récupération ou d’un mot de passe temporaire (affichés une seule fois), suppression de compte en cascade. Un admin ne peut ni se désactiver ni se supprimer lui-même.
+
+## Mot de passe oublié
+
+Deux moyens complémentaires :
+
+1. **Par e-mail** (si l’utilisateur a renseigné une adresse et que SMTP est configuré) : l’écran « Mot de passe oublié ? » demande le nom d’utilisateur ou l’e-mail et répond toujours de la même façon, que le compte existe ou non. Un lien de réinitialisation valable **30 minutes**, à usage unique, est envoyé ; le jeton est stocké haché en base, une nouvelle demande invalide les précédents, et le reset ferme toutes les sessions.
+2. **Par code de récupération** (repli, toujours disponible) : à l’inscription, un code est affiché une seule fois et stocké haché en base. L’écran « Utiliser mon code de récupération » demande le nom d’utilisateur, ce code et un nouveau mot de passe ; après usage, un nouveau code est généré et toutes les sessions sont invalidées. Le code peut aussi être régénéré depuis « Mon compte » (mot de passe requis), ou réémis par un admin depuis `/admin`.
+
+### Configurer l’envoi d’e-mails (SMTP)
+
+Définissez les variables `SMTP_*`, `MAIL_FROM` et `APP_BASE_URL` (voir le tableau ci-dessus et `.env.example`). Exemple générique, à adapter à votre fournisseur :
+
+```bash
+APP_BASE_URL=https://notes.exemple.fr
+SMTP_HOST=smtp.exemple.fr
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=notes@exemple.fr
+SMTP_PASS='le-mot-de-passe-ou-cle-api-fourni-par-le-fournisseur'
+MAIL_FROM='Octave Notes <notes@exemple.fr>'
+```
+
+Sans `SMTP_HOST`, aucun e-mail n’est envoyé et l’application fonctionne normalement avec le seul code de récupération. L’envoi réel dépend donc des identifiants SMTP fournis à l’hébergement ; pensez aussi à la réputation d’expédition (SPF/DKIM chez votre fournisseur) pour éviter les spams.
+
 ## Tests
 
-Syntaxe :
+Suite complète (unitaires + intégration HTTP contre un vrai PostgreSQL embarqué, migrations incluses) :
 
 ```bash
-npm run test:syntax
+npm ci
+npm test
 ```
 
-Test de bout en bout (serveur démarré au préalable) :
+Elle couvre inscription et unicité du nom d’utilisateur, connexion, reset via code de récupération avec rotation et invalidation des sessions, e-mail optionnel et son unicité, reset par e-mail (réponse neutre, envoi capturé par un transport de test, jeton valide/expiré/réutilisé, comportement sans SMTP), changement de mot de passe, CRUD/épinglage/recherche des notes, partage et autorisations, refus d’accès admin aux non-admins, seed admin, désactivation, reset admin et suppression de compte.
 
-```bash
-BASE_URL=http://localhost:3000 npm run test:smoke
-```
-
-Le smoke test crée deux comptes de test, puis vérifie inscription, connexion, création, épinglage, recherche, partage, modification par le destinataire, refus de suppression/épinglage au non-propriétaire, retrait du partage et suppression par le propriétaire.
+Syntaxe seule : `npm run test:syntax`. Test de bout en bout contre un serveur déjà démarré : `BASE_URL=http://localhost:3000 npm run test:smoke`.
