@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notes — Liquid Glass</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"></div>
+  <main class="shell">
+    <header class="topbar glass">
+      <div><p class="eyebrow">Octave Notes</p><h1>Mes notes</h1></div>
+      <div id="sessionBox" class="session hidden">
+        <span id="currentUser"></span>
+        <button id="logoutBtn" class="btn ghost" type="button">Déconnexion</button>
+      </div>
+    </header>
+
+    <section id="authView" class="auth glass">
+      <h2 id="authTitle">Connexion</h2>
+      <p class="muted">Retrouvez vos notes et celles partagées avec vous.</p>
+      <form id="authForm">
+        <label>Nom d’utilisateur<input id="username" autocomplete="username" required minlength="3" maxlength="40"></label>
+        <label>Mot de passe<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
+        <p id="authError" class="error" role="alert"></p>
+        <button id="authSubmit" class="btn primary wide" type="submit">Se connecter</button>
+      </form>
+      <button id="toggleAuth" class="link" type="button">Pas encore de compte ? S’inscrire</button>
+    </section>
+
+    <section id="appView" class="hidden">
+      <div class="toolbar glass">
+        <input id="search" type="search" placeholder="Rechercher dans les notes…" aria-label="Rechercher">
+        <button id="newNoteBtn" class="btn primary" type="button">＋ Nouvelle note</button>
+      </div>
+      <h2 class="section-title">Mes notes</h2>
+      <div id="mine" class="grid"></div>
+      <p id="mineEmpty" class="empty glass hidden">Aucune note pour le moment.</p>
+      <h2 class="section-title">Partagées avec moi</h2>
+      <div id="shared" class="grid"></div>
+      <p id="sharedEmpty" class="empty glass hidden">Aucune note partagée avec vous.</p>
+    </section>
+  </main>
+
+  <dialog id="editor" class="glass-dialog">
+    <form id="editorForm" method="dialog">
+      <div class="dialog-head">
+        <h2 id="editorTitle">Nouvelle note</h2>
+        <button id="closeEditor" class="icon-btn" type="button" aria-label="Fermer">×</button>
+      </div>
+      <input id="noteTitle" maxlength="200" placeholder="Titre">
+      <textarea id="noteBody" rows="12" maxlength="50000" placeholder="Écrivez votre note…"></textarea>
+      <div id="shareBox" class="share-box hidden">
+        <h3>Partage</h3>
+        <div id="sharedWith" class="chips"></div>
+        <div class="share-add">
+          <input id="shareUsername" list="userSuggestions" placeholder="Nom d’utilisateur">
+          <datalist id="userSuggestions"></datalist>
+          <button id="addShareBtn" class="btn" type="button">Partager</button>
+        </div>
+      </div>
+      <p id="editorError" class="error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="deleteNoteBtn" class="btn danger hidden" type="button">Supprimer</button>
+        <button id="leaveShareBtn" class="btn danger hidden" type="button">Quitter le partage</button>
+        <span class="spacer"></span>
+        <button id="pinNoteBtn" class="btn ghost hidden" type="button">Épingler</button>
+        <button class="btn primary" type="submit">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/app.js" defer></script>
+</body>
+</html>
