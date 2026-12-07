@@ -49,14 +49,22 @@
     <section id="appView" class="hidden">
       <div class="toolbar glass">
         <input id="search" type="search" placeholder="Rechercher dans les notes…" aria-label="Rechercher">
+        <button id="trashBtn" class="btn ghost" type="button">Corbeille</button>
         <button id="newNoteBtn" class="btn primary" type="button">＋ Nouvelle note</button>
       </div>
+      <div id="tagFilters" class="chips tag-filters" aria-label="Filtrer par étiquette"></div>
       <h2 class="section-title">Mes notes</h2>
       <div id="mine" class="grid"></div>
       <p id="mineEmpty" class="empty glass hidden">Aucune note pour le moment.</p>
       <h2 class="section-title">Partagées avec moi</h2>
       <div id="shared" class="grid"></div>
       <p id="sharedEmpty" class="empty glass hidden">Aucune note partagée avec vous.</p>
+      <section id="trashView" class="hidden">
+        <h2 class="section-title">Corbeille</h2>
+        <p class="muted">Les notes supprimées sont conservées 30 jours, puis effacées définitivement.</p>
+        <div id="trash" class="grid"></div>
+        <p id="trashEmpty" class="empty glass hidden">La corbeille est vide.</p>
+      </section>
     </section>
   </main>
 
@@ -97,6 +105,15 @@
       </div>
       <input id="noteTitle" maxlength="200" placeholder="Titre">
       <textarea id="noteBody" rows="12" maxlength="50000" placeholder="Écrivez votre note…"></textarea>
+      <div class="tags-box">
+        <h3>Étiquettes</h3>
+        <div id="noteTags" class="chips"></div>
+        <div class="share-add">
+          <input id="tagInput" maxlength="30" placeholder="Nouvelle étiquette">
+          <button id="addTagBtn" class="btn" type="button">Ajouter</button>
+        </div>
+      </div>
+      <p id="saveStatus" class="save-status muted" role="status" aria-live="polite"></p>
       <div id="shareBox" class="share-box hidden">
         <h3>Partage</h3>
         <div id="sharedWith" class="chips"></div>
@@ -108,7 +125,7 @@
       </div>
       <p id="editorError" class="error" role="alert"></p>
       <div class="dialog-actions">
-        <button id="deleteNoteBtn" class="btn danger hidden" type="button">Supprimer</button>
+        <button id="deleteNoteBtn" class="btn danger hidden" type="button">Mettre à la corbeille</button>
         <button id="leaveShareBtn" class="btn danger hidden" type="button">Quitter le partage</button>
         <span class="spacer"></span>
         <button id="pinNoteBtn" class="btn ghost hidden" type="button">Épingler</button>

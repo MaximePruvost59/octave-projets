@@ -57,3 +57,12 @@ th { font-size: .82rem; text-transform: uppercase; letter-spacing: .08em; opacit
 td.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn.small { padding: 7px 12px; font-size: .88rem; }
 a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+
+.tag-filters { margin-top: 18px; }
+.tag-filters .chip { cursor: pointer; border: 1px solid rgba(255,255,255,.25); color: inherit; font: inherit; }
+.tag-filters .chip.active { background: rgba(255,255,255,.92); color: #17203a; font-weight: 700; }
+.note-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.note-tags .chip { padding: 4px 9px; font-size: .82rem; }
+.tags-box { border-top: 1px solid rgba(255,255,255,.25); padding-top: 16px; }
+.save-status { min-height: 1.2em; margin: 0; font-size: .9rem; }
+.trash-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }

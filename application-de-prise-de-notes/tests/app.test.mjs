@@ -311,7 +311,7 @@ test('régénération du code de récupération connecté', async () => {
 });
 
 
-const carol = `carol_${suffix}`;
+const carol = `tagcarol_${suffix}`;
 const carolEmail = `Carol_${suffix}@Exemple.fr`;
 let carolCookie;
 
@@ -325,13 +325,13 @@ test('inscription avec e-mail, unicité insensible à la casse, format validé',
 
   const dup = await request('/api/auth/register', {
     method: 'POST',
-    body: { username: `dave_${suffix}`, password, email: carolEmail.toLowerCase() },
+    body: { username: `tagdave_${suffix}`, password, email: carolEmail.toLowerCase() },
   });
   assert.equal(dup.status, 409);
   assert.match(dup.data.error, /e-mail/);
 
   const bad = await request('/api/auth/register', {
-    method: 'POST', body: { username: `erin_${suffix}`, password, email: 'pas-un-email' },
+    method: 'POST', body: { username: `trasherin_${suffix}`, password, email: 'pas-un-email' },
   });
   assert.equal(bad.status, 400);
 
@@ -597,6 +597,136 @@ test('suppression de note par le propriétaire et déconnexion', async () => {
   assert.equal((await request(`/api/notes/${noteId}`, { method: 'DELETE', cookie: aliceCookie })).status, 200);
   assert.equal((await request('/api/auth/logout', { method: 'POST', cookie: aliceCookie, body: {} })).status, 200);
   assert.equal((await request('/api/me', { cookie: aliceCookie })).status, 401);
+});
+
+test('étiquettes : normalisation, dédoublonnage, filtre et limites', async () => {
+  const carol = `tagcarol_${suffix}z`;
+  const dave = `tagdave_${suffix}z`;
+  const carolReg = await request('/api/auth/register', { method: 'POST', body: { username: carol, password } });
+  const daveReg = await request('/api/auth/register', { method: 'POST', body: { username: dave, password } });
+  assert.equal(carolReg.status, 201, JSON.stringify(carolReg.data));
+  assert.equal(daveReg.status, 201, JSON.stringify(daveReg.data));
+  const carolCookie = carolReg.cookie;
+  const daveCookie = daveReg.cookie;
+
+  const created = await request('/api/notes', {
+    method: 'POST', cookie: carolCookie,
+    body: { title: 'Recette', body: 'Pâtes', tags: ['  Cuisine ', 'CUISINE', 'Idées  Repas', 'perso'] },
+  });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.data.note.tags, ['cuisine', 'idées repas', 'perso']);
+  const taggedId = created.data.note.id;
+
+  const other = await request('/api/notes', {
+    method: 'POST', cookie: carolCookie, body: { title: 'Travail', body: 'Rapport', tags: ['bureau'] },
+  });
+  assert.equal(other.status, 201);
+
+  const filtered = await request('/api/notes?tag=%20CUISINE%20', { cookie: carolCookie });
+  assert.deepEqual(filtered.data.mine.map((n) => n.id), [taggedId]);
+  const tags = await request('/api/tags', { cookie: carolCookie });
+  assert.deepEqual(tags.data.tags, ['bureau', 'cuisine', 'idées repas', 'perso']);
+
+  // Remplacement complet via PATCH, y compris retrait.
+  const patched = await request(`/api/notes/${taggedId}`, {
+    method: 'PATCH', cookie: carolCookie, body: { tags: ['Favori'] },
+  });
+  assert.deepEqual(patched.data.note.tags, ['favori']);
+  const cleared = await request(`/api/notes/${taggedId}`, {
+    method: 'PATCH', cookie: carolCookie, body: { tags: [] },
+  });
+  assert.deepEqual(cleared.data.note.tags, []);
+
+  // Limites : trop d’étiquettes, trop longue, caractères interdits.
+  assert.equal((await request('/api/notes', {
+    method: 'POST', cookie: carolCookie,
+    body: { title: 'X', body: 'Y', tags: Array.from({ length: 11 }, (_, i) => `tag${i}`) },
+  })).status, 400);
+  assert.equal((await request('/api/notes', {
+    method: 'POST', cookie: carolCookie,
+    body: { title: 'X', body: 'Y', tags: ['a'.repeat(31)] },
+  })).status, 400);
+  assert.equal((await request('/api/notes', {
+    method: 'POST', cookie: carolCookie,
+    body: { title: 'X', body: 'Y', tags: ['<script>'] },
+  })).status, 400);
+
+  // Le destinataire d’un partage voit les étiquettes et peut filtrer dessus.
+  await request(`/api/notes/${other.data.note.id}/shares`, {
+    method: 'POST', cookie: carolCookie, body: { username: dave },
+  });
+  const daveFiltered = await request('/api/notes?tag=bureau', { cookie: daveCookie });
+  assert.deepEqual(daveFiltered.data.shared.map((n) => n.id), [other.data.note.id]);
+  assert.deepEqual(daveFiltered.data.shared[0].tags, ['bureau']);
+});
+
+test('corbeille : cycle complet, exclusion des listes et autorisations', async () => {
+  const erin = `trasherin_${suffix}z`;
+  const frank = `trashfrank_${suffix}z`;
+  const erinCookie = (await request('/api/auth/register', { method: 'POST', body: { username: erin, password } })).cookie;
+  const frankCookie = (await request('/api/auth/register', { method: 'POST', body: { username: frank, password } })).cookie;
+
+  const created = await request('/api/notes', {
+    method: 'POST', cookie: erinCookie, body: { title: 'À jeter', body: 'contenu unique corbeille', tags: ['temp'] },
+  });
+  const id = created.data.note.id;
+  await request(`/api/notes/${id}/shares`, { method: 'POST', cookie: erinCookie, body: { username: frank } });
+
+  // Suppression douce par le propriétaire.
+  const trashed = await request(`/api/notes/${id}`, { method: 'DELETE', cookie: erinCookie });
+  assert.equal(trashed.status, 200);
+  assert.equal(trashed.data.trashed, true);
+
+  // Exclue des listes, de la recherche, des partages et des étiquettes.
+  const erinList = await request('/api/notes?q=corbeille', { cookie: erinCookie });
+  assert.equal(erinList.data.mine.length, 0);
+  const frankList = await request('/api/notes', { cookie: frankCookie });
+  assert.equal(frankList.data.shared.length, 0);
+  assert.deepEqual((await request('/api/tags', { cookie: erinCookie })).data.tags, []);
+  // Le destinataire ne peut plus la modifier ni la re-partager.
+  assert.equal((await request(`/api/notes/${id}`, {
+    method: 'PATCH', cookie: frankCookie, body: { body: 'tentative' },
+  })).status, 404);
+
+  // Visible dans la corbeille du propriétaire seulement.
+  const trash = await request('/api/trash', { cookie: erinCookie });
+  assert.deepEqual(trash.data.notes.map((n) => n.id), [id]);
+  assert.ok(trash.data.notes[0].deletedAt);
+  assert.deepEqual(trash.data.notes[0].tags, ['temp']);
+  assert.equal((await request('/api/trash', { cookie: frankCookie })).data.notes.length, 0);
+  assert.equal((await request(`/api/notes/${id}/restore`, { method: 'POST', cookie: frankCookie, body: {} })).status, 404);
+  assert.equal((await request(`/api/notes/${id}/permanent`, { method: 'DELETE', cookie: frankCookie })).status, 404);
+
+  // Restauration : la note et son partage reviennent.
+  const restored = await request(`/api/notes/${id}/restore`, { method: 'POST', cookie: erinCookie, body: {} });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.note.deletedAt, null);
+  assert.ok((await request('/api/notes', { cookie: frankCookie })).data.shared.some((n) => n.id === id));
+  assert.equal((await request('/api/trash', { cookie: erinCookie })).data.notes.length, 0);
+  // Restaurer une note active : 404. Suppression définitive d’une note active : refusée.
+  assert.equal((await request(`/api/notes/${id}/restore`, { method: 'POST', cookie: erinCookie, body: {} })).status, 404);
+  assert.equal((await request(`/api/notes/${id}/permanent`, { method: 'DELETE', cookie: erinCookie })).status, 404);
+
+  // Re-corbeille puis suppression définitive.
+  await request(`/api/notes/${id}`, { method: 'DELETE', cookie: erinCookie });
+  assert.equal((await request(`/api/notes/${id}/permanent`, { method: 'DELETE', cookie: erinCookie })).status, 200);
+  assert.equal((await request('/api/trash', { cookie: erinCookie })).data.notes.length, 0);
+  assert.equal((await request(`/api/notes/${id}/restore`, { method: 'POST', cookie: erinCookie, body: {} })).status, 404);
+});
+
+test('corbeille : purge automatique après 30 jours', async () => {
+  const gina = `purgegina_${suffix}z`;
+  const ginaCookie = (await request('/api/auth/register', { method: 'POST', body: { username: gina, password } })).cookie;
+  const old = await request('/api/notes', { method: 'POST', cookie: ginaCookie, body: { title: 'Vieille', body: 'x' } });
+  const recent = await request('/api/notes', { method: 'POST', cookie: ginaCookie, body: { title: 'Récente', body: 'y' } });
+  await request(`/api/notes/${old.data.note.id}`, { method: 'DELETE', cookie: ginaCookie });
+  await request(`/api/notes/${recent.data.note.id}`, { method: 'DELETE', cookie: ginaCookie });
+  await pool.query("UPDATE notes SET deleted_at = now() - interval '31 days' WHERE id = $1", [old.data.note.id]);
+
+  const trash = await request('/api/trash', { cookie: ginaCookie });
+  assert.deepEqual(trash.data.notes.map((n) => n.id), [recent.data.note.id]);
+  const { rows } = await pool.query('SELECT id FROM notes WHERE id = $1', [old.data.note.id]);
+  assert.equal(rows.length, 0);
 });
 
 test('page /admin servie', async () => {

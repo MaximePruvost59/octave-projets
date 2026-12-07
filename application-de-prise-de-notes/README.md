@@ -11,7 +11,10 @@ Version autonome de l’application de notes : interface web en français au sty
 - Changement de mot de passe connecté (les autres sessions sont fermées)
 - Sessions serveur stockées en base (jeton haché), cookie `httpOnly`, `SameSite=Lax`, `Secure` configurable
 - **Panel admin** sur `/admin`, réservé aux comptes avec le rôle `admin` : liste des utilisateurs avec nombre de notes/partages, désactivation/réactivation, nouveau code de récupération ou mot de passe temporaire, suppression de compte
-- Notes isolées par compte : créer, modifier, supprimer (avec confirmation), épingler, rechercher
+- Notes isolées par compte : créer, modifier, épingler, rechercher
+- **Sauvegarde automatique** pendant l’écriture (debounce ~800 ms) avec indicateur d’état ; le bouton « Enregistrer » reste disponible et une erreur réseau ne perd pas le texte
+- **Corbeille** : suppression douce, restauration, suppression définitive, purge automatique après 30 jours ; les notes en corbeille sont exclues des listes, de la recherche et des partages
+- **Étiquettes** : jusqu’à 10 par note (30 caractères maximum, normalisées en minuscules), affichées sur les cartes et filtrables
 - Partage entre utilisateurs :
   - le propriétaire ajoute/retire des destinataires et voit la liste ;
   - le destinataire voit la note dans « Partagées avec moi », peut la modifier et quitter le partage ;

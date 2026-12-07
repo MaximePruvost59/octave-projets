@@ -2,6 +2,15 @@ const $ = (id) => document.getElementById(id);
 let mode = 'login';
 let notes = { mine: [], shared: [] };
 let editing = null;
+let editingTags = [];
+let activeTag = '';
+let allTags = [];
+let trashOpen = false;
+// Sauvegarde automatique : état de l’éditeur.
+let saveTimer = null;
+let saveInFlight = null;
+let editorDirty = false;
+let editorVersion = 0;
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -56,18 +65,94 @@ function noteCard(note) {
   meta.textContent = note.relation === 'shared'
     ? `Partagée par ${note.ownerUsername}`
     : (note.sharedWith.length ? `Partagée avec ${note.sharedWith.map((u) => u.username).join(', ')}` : 'Privée');
-  article.append(pin, title, body, meta);
+  const tags = document.createElement('div');
+  tags.className = 'note-tags';
+  for (const tag of note.tags || []) {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = tag;
+    tags.append(chip);
+  }
+  article.append(pin, title, body, tags, meta);
   article.addEventListener('click', () => openEditor(note));
   return article;
 }
 
+function renderTagFilters() {
+  const box = $('tagFilters');
+  box.replaceChildren();
+  const make = (label, value) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip' + (activeTag === value ? ' active' : '');
+    btn.textContent = label;
+    btn.addEventListener('click', () => {
+      activeTag = value;
+      loadNotes().catch(console.error);
+    });
+    return btn;
+  };
+  box.append(make('Toutes les étiquettes', ''));
+  for (const tag of allTags) box.append(make(tag, tag));
+  box.classList.toggle('hidden', allTags.length === 0);
+}
+
 async function loadNotes() {
-  const q = encodeURIComponent($('search').value.trim());
-  notes = await api(`/api/notes?q=${q}`);
+  const params = new URLSearchParams();
+  const q = $('search').value.trim();
+  if (q) params.set('q', q);
+  if (activeTag) params.set('tag', activeTag);
+  const [data, tagData] = await Promise.all([
+    api(`/api/notes?${params}`),
+    api('/api/tags').catch(() => ({ tags: allTags })),
+  ]);
+  notes = data;
+  allTags = tagData.tags;
+  if (activeTag && !allTags.includes(activeTag)) activeTag = '';
+  renderTagFilters();
   $('mine').replaceChildren(...notes.mine.map(noteCard));
   $('shared').replaceChildren(...notes.shared.map(noteCard));
   $('mineEmpty').classList.toggle('hidden', notes.mine.length > 0);
   $('sharedEmpty').classList.toggle('hidden', notes.shared.length > 0);
+  if (trashOpen) await loadTrash();
+}
+
+function trashCard(note) {
+  const article = document.createElement('article');
+  article.className = 'note glass';
+  const title = document.createElement('h3');
+  title.textContent = note.title || 'Sans titre';
+  const body = document.createElement('p');
+  body.textContent = note.body;
+  const meta = document.createElement('small');
+  meta.className = 'meta';
+  const deleted = new Date(note.deletedAt);
+  const purge = new Date(deleted.getTime() + 30 * 86400_000);
+  meta.textContent = `Supprimée le ${deleted.toLocaleDateString('fr-FR')} · effacement définitif le ${purge.toLocaleDateString('fr-FR')}`;
+  const actions = document.createElement('div');
+  actions.className = 'trash-actions';
+  const restore = document.createElement('button');
+  restore.type = 'button'; restore.className = 'btn small'; restore.textContent = 'Restaurer';
+  restore.addEventListener('click', async () => {
+    await api(`/api/notes/${note.id}/restore`, { method: 'POST', body: '{}' });
+    await loadNotes();
+  });
+  const permanent = document.createElement('button');
+  permanent.type = 'button'; permanent.className = 'btn small danger'; permanent.textContent = 'Supprimer définitivement';
+  permanent.addEventListener('click', async () => {
+    if (!confirm('Supprimer définitivement cette note ? Cette action est irréversible.')) return;
+    await api(`/api/notes/${note.id}/permanent`, { method: 'DELETE' });
+    await loadNotes();
+  });
+  actions.append(restore, permanent);
+  article.append(title, body, meta, actions);
+  return article;
+}
+
+async function loadTrash() {
+  const { notes: trashed } = await api('/api/trash');
+  $('trash').replaceChildren(...trashed.map(trashCard));
+  $('trashEmpty').classList.toggle('hidden', trashed.length > 0);
 }
 
 function renderSharedWith() {
@@ -95,18 +180,124 @@ function renderSharedWith() {
   if (!editing?.sharedWith?.length) box.textContent = 'Aucun destinataire.';
 }
 
+function renderEditingTags() {
+  const box = $('noteTags');
+  box.replaceChildren();
+  for (const tag of editingTags) {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = tag;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.title = `Retirer l’étiquette ${tag}`;
+    remove.addEventListener('click', () => {
+      editingTags = editingTags.filter((t) => t !== tag);
+      renderEditingTags();
+      markDirty();
+    });
+    chip.append(remove);
+    box.append(chip);
+  }
+  if (!editingTags.length) box.textContent = 'Aucune étiquette.';
+}
+
+function addTagFromInput() {
+  const raw = $('tagInput').value;
+  const tag = raw.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!tag) return;
+  if (tag.length > 30) { $('editorError').textContent = 'Étiquette trop longue (30 caractères maximum).'; return; }
+  if (!editingTags.includes(tag)) {
+    if (editingTags.length >= 10) { $('editorError').textContent = '10 étiquettes maximum par note.'; return; }
+    editingTags = [...editingTags, tag].sort();
+    renderEditingTags();
+    markDirty();
+  }
+  $('tagInput').value = '';
+}
+
+function setSaveStatus(text) { $('saveStatus').textContent = text; }
+
+function markDirty() {
+  editorDirty = true;
+  editorVersion += 1;
+  setSaveStatus('Modifications non enregistrées');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { saveNote().catch(() => {}); }, 800);
+}
+
+async function saveNote() {
+  clearTimeout(saveTimer);
+  if (saveInFlight) {
+    const ok = await saveInFlight;
+    return ok && editorDirty ? saveNote() : ok;
+  }
+  if (!editorDirty) return true;
+  const payload = { title: $('noteTitle').value, body: $('noteBody').value, tags: [...editingTags] };
+  if (!payload.title.trim() && !payload.body.trim()) {
+    setSaveStatus('Modifications non enregistrées');
+    $('editorError').textContent = 'La note est vide.';
+    return false;
+  }
+  const version = editorVersion;
+  setSaveStatus('Enregistrement…');
+  saveInFlight = (async () => {
+    try {
+      const data = editing
+        ? await api(`/api/notes/${editing.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+        : await api('/api/notes', { method: 'POST', body: JSON.stringify(payload) });
+      const wasNew = !editing;
+      editing = { ...data.note, sharedWith: editing?.sharedWith || data.note.sharedWith || [] };
+      if (wasNew) refreshEditorControls();
+      if (editorVersion === version) {
+        editorDirty = false;
+        editingTags = [...(data.note.tags || [])];
+        renderEditingTags();
+        setSaveStatus('Enregistré');
+      } else {
+        // Le texte a changé pendant l’envoi : on ne l’écrase pas, on resauvegarde.
+        setSaveStatus('Modifications non enregistrées');
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => { saveNote().catch(() => {}); }, 800);
+      }
+      $('editorError').textContent = '';
+      await loadNotes().catch(() => {});
+      return true;
+    } catch (error) {
+      // Le texte reste dans l’éditeur, rien n’est perdu.
+      editorDirty = true;
+      setSaveStatus('Échec d’enregistrement — texte conservé');
+      $('editorError').textContent = error.message;
+      return false;
+    } finally {
+      saveInFlight = null;
+    }
+  })();
+  return saveInFlight;
+}
+
+function refreshEditorControls() {
+  $('editorTitle').textContent = editing ? 'Modifier la note' : 'Nouvelle note';
+  $('shareBox').classList.toggle('hidden', !editing || editing.relation !== 'owner');
+  $('deleteNoteBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
+  $('leaveShareBtn').classList.toggle('hidden', !editing || editing.relation !== 'shared');
+  $('pinNoteBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
+  $('pinNoteBtn').textContent = editing?.pinned ? 'Désépingler' : 'Épingler';
+}
+
 function openEditor(note = null) {
   editing = note ? structuredClone(note) : null;
-  $('editorTitle').textContent = note ? 'Modifier la note' : 'Nouvelle note';
+  editingTags = [...(note?.tags || [])];
+  editorDirty = false;
+  clearTimeout(saveTimer);
   $('noteTitle').value = note?.title || '';
   $('noteBody').value = note?.body || '';
   $('editorError').textContent = '';
   $('shareUsername').value = '';
-  $('shareBox').classList.toggle('hidden', !note || note.relation !== 'owner');
-  $('deleteNoteBtn').classList.toggle('hidden', !note || note.relation !== 'owner');
-  $('leaveShareBtn').classList.toggle('hidden', !note || note.relation !== 'shared');
-  $('pinNoteBtn').classList.toggle('hidden', !note || note.relation !== 'owner');
-  $('pinNoteBtn').textContent = note?.pinned ? 'Désépingler' : 'Épingler';
+  $('tagInput').value = '';
+  setSaveStatus(note ? 'Enregistré' : '');
+  refreshEditorControls();
+  renderEditingTags();
   renderSharedWith();
   $('editor').showModal();
 }
@@ -268,20 +459,34 @@ $('search').addEventListener('input', () => {
   searchTimer = setTimeout(() => loadNotes().catch(console.error), 250);
 });
 $('newNoteBtn').addEventListener('click', () => openEditor());
-$('closeEditor').addEventListener('click', () => $('editor').close());
+$('trashBtn').addEventListener('click', async () => {
+  trashOpen = !trashOpen;
+  $('trashView').classList.toggle('hidden', !trashOpen);
+  $('trashBtn').textContent = trashOpen ? 'Masquer la corbeille' : 'Corbeille';
+  if (trashOpen) await loadTrash().catch((e) => console.error(e));
+});
+$('noteTitle').addEventListener('input', markDirty);
+$('noteBody').addEventListener('input', markDirty);
+$('addTagBtn').addEventListener('click', addTagFromInput);
+$('tagInput').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTagFromInput(); }
+});
+$('closeEditor').addEventListener('click', async () => {
+  // On tente d’enregistrer avant de fermer ; en cas d’échec on reste ouvert.
+  if (editorDirty && !(await saveNote())) return;
+  $('editor').close();
+});
 
 $('editorForm').addEventListener('submit', async (event) => {
   event.preventDefault();
-  try {
-    const payload = { title: $('noteTitle').value, body: $('noteBody').value };
-    if (editing) await api(`/api/notes/${editing.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
-    else await api('/api/notes', { method: 'POST', body: JSON.stringify(payload) });
+  if (await saveNote()) {
     $('editor').close();
     await loadNotes();
-  } catch (error) { $('editorError').textContent = error.message; }
+  }
 });
 
 $('pinNoteBtn').addEventListener('click', async () => {
+  if (editorDirty && !(await saveNote())) return;
   try {
     await api(`/api/notes/${editing.id}`, { method: 'PATCH', body: JSON.stringify({ pinned: !editing.pinned }) });
     $('editor').close();
@@ -290,7 +495,8 @@ $('pinNoteBtn').addEventListener('click', async () => {
 });
 
 $('deleteNoteBtn').addEventListener('click', async () => {
-  if (!confirm('Supprimer définitivement cette note ?')) return;
+  clearTimeout(saveTimer); editorDirty = false;
+  if (!confirm('Mettre cette note à la corbeille ? Elle pourra être restaurée pendant 30 jours.')) return;
   try {
     await api(`/api/notes/${editing.id}`, { method: 'DELETE' });
     $('editor').close();
@@ -299,6 +505,7 @@ $('deleteNoteBtn').addEventListener('click', async () => {
 });
 
 $('leaveShareBtn').addEventListener('click', async () => {
+  clearTimeout(saveTimer); editorDirty = false;
   if (!confirm('Quitter le partage de cette note ?')) return;
   try {
     await api(`/api/notes/${editing.id}/shares/me`, { method: 'DELETE' });

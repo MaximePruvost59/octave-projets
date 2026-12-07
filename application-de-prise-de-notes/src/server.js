@@ -55,8 +55,36 @@ function cleanNote(input, partial = false) {
     if (typeof input.pinned !== 'boolean') throw new HttpError(400, 'Épinglage invalide.');
     out.pinned = input.pinned;
   }
+  if ('tags' in input) out.tags = cleanTags(input.tags);
   if (!partial && !out.title && !out.body.trim()) throw new HttpError(400, 'La note est vide.');
   return out;
+}
+
+const MAX_TAGS_PER_NOTE = 10;
+function normalizeTag(value) {
+  if (typeof value !== 'string') throw new HttpError(400, 'Étiquette invalide.');
+  const tag = value.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!tag || tag.length > 30 || !/^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(tag)) {
+    throw new HttpError(400, 'Étiquette invalide (30 caractères maximum, lettres, chiffres, espaces, tirets et underscores).');
+  }
+  return tag;
+}
+function cleanTags(input) {
+  if (!Array.isArray(input)) throw new HttpError(400, 'Étiquettes invalides.');
+  const tags = [...new Set(input.map(normalizeTag))].sort();
+  if (tags.length > MAX_TAGS_PER_NOTE) {
+    throw new HttpError(400, `${MAX_TAGS_PER_NOTE} étiquettes maximum par note.`);
+  }
+  return tags;
+}
+async function replaceNoteTags(client, noteId, tags) {
+  await client.query('DELETE FROM note_tags WHERE note_id = $1', [noteId]);
+  for (const tag of tags) {
+    await client.query('INSERT INTO note_tags(note_id, tag) VALUES ($1,$2)', [noteId, tag]);
+  }
+}
+async function purgeExpiredTrash() {
+  await query("DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < now() - interval '30 days'");
 }
 
 // Limitation simple des échecs d’authentification (par IP + nom d’utilisateur).
@@ -152,6 +180,8 @@ function noteRow(row) {
     ownerUsername: row.owner_username,
     relation: row.relation,
     sharedWith: row.shared_with || [],
+    tags: row.tags || [],
+    deletedAt: row.deleted_at || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -162,7 +192,7 @@ async function getAccessibleNote(noteId, userId) {
     `SELECT n.*, u.username AS owner_username,
        CASE WHEN n.owner_id = $2 THEN 'owner' ELSE 'shared' END AS relation
      FROM notes n JOIN users u ON u.id = n.owner_id
-     WHERE n.id = $1 AND (n.owner_id = $2 OR EXISTS (
+     WHERE n.id = $1 AND n.deleted_at IS NULL AND (n.owner_id = $2 OR EXISTS (
        SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.user_id = $2))`,
     [noteId, userId],
   );
@@ -378,10 +408,11 @@ async function handleAdmin(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/admin/users') {
     const { rows } = await query(
       `SELECT u.id, u.username, u.email, u.role, u.disabled_at, u.created_at,
-         (SELECT count(*) FROM notes n WHERE n.owner_id = u.id)::int AS notes_count,
-         (SELECT count(*) FROM note_shares s WHERE s.user_id = u.id)::int AS shares_received,
+         (SELECT count(*) FROM notes n WHERE n.owner_id = u.id AND n.deleted_at IS NULL)::int AS notes_count,
          (SELECT count(*) FROM note_shares s JOIN notes n ON n.id = s.note_id
-           WHERE n.owner_id = u.id)::int AS shares_given
+           WHERE s.user_id = u.id AND n.deleted_at IS NULL)::int AS shares_received,
+         (SELECT count(*) FROM note_shares s JOIN notes n ON n.id = s.note_id
+           WHERE n.owner_id = u.id AND n.deleted_at IS NULL)::int AS shares_given
        FROM users u ORDER BY u.created_at, u.id`,
     );
     return sendJson(res, 200, {
@@ -475,19 +506,40 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { users: rows.map((r) => ({ id: Number(r.id), username: r.username })) });
   }
 
-  if (req.method === 'GET' && pathname === '/api/notes') {
-    const q = (url.searchParams.get('q') || '').trim();
+  const noteSelect = `
+    SELECT n.*, owner.username AS owner_username,
+      CASE WHEN n.owner_id = $1 THEN 'owner' ELSE 'shared' END AS relation,
+      COALESCE((SELECT json_agg(json_build_object('id', su.id, 'username', su.username) ORDER BY su.username)
+                FROM note_shares ns JOIN users su ON su.id = ns.user_id
+                WHERE ns.note_id = n.id), '[]'::json) AS shared_with,
+      COALESCE((SELECT json_agg(nt.tag ORDER BY nt.tag) FROM note_tags nt
+                WHERE nt.note_id = n.id), '[]'::json) AS tags
+    FROM notes n JOIN users owner ON owner.id = n.owner_id`;
+
+  if (req.method === 'GET' && pathname === '/api/tags') {
     const { rows } = await query(
-      `SELECT n.*, owner.username AS owner_username,
-         CASE WHEN n.owner_id = $1 THEN 'owner' ELSE 'shared' END AS relation,
-         COALESCE((SELECT json_agg(json_build_object('id', su.id, 'username', su.username) ORDER BY su.username)
-                   FROM note_shares ns JOIN users su ON su.id = ns.user_id
-                   WHERE ns.note_id = n.id), '[]'::json) AS shared_with
-       FROM notes n JOIN users owner ON owner.id = n.owner_id
-       WHERE (n.owner_id = $1 OR EXISTS (SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.user_id = $1))
+      `SELECT DISTINCT nt.tag FROM note_tags nt JOIN notes n ON n.id = nt.note_id
+       WHERE n.deleted_at IS NULL AND (n.owner_id = $1 OR EXISTS (
+         SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.user_id = $1))
+       ORDER BY nt.tag`,
+      [user.id],
+    );
+    return sendJson(res, 200, { tags: rows.map((r) => r.tag) });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/notes') {
+    await purgeExpiredTrash();
+    const q = (url.searchParams.get('q') || '').trim();
+    const tagParam = (url.searchParams.get('tag') || '').trim();
+    const tag = tagParam ? normalizeTag(tagParam) : '';
+    const { rows } = await query(
+      `${noteSelect}
+       WHERE n.deleted_at IS NULL
+         AND (n.owner_id = $1 OR EXISTS (SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.user_id = $1))
          AND ($2 = '' OR n.title ILIKE '%' || $2 || '%' OR n.body ILIKE '%' || $2 || '%')
+         AND ($3 = '' OR EXISTS (SELECT 1 FROM note_tags nt WHERE nt.note_id = n.id AND nt.tag = $3))
        ORDER BY (n.owner_id = $1) DESC, n.pinned DESC, n.updated_at DESC`,
-      [user.id, q],
+      [user.id, q, tag],
     );
     const notes = rows.map(noteRow);
     return sendJson(res, 200, {
@@ -496,14 +548,56 @@ async function handleApi(req, res, url) {
     });
   }
 
+  if (req.method === 'GET' && pathname === '/api/trash') {
+    await purgeExpiredTrash();
+    const { rows } = await query(
+      `${noteSelect}
+       WHERE n.owner_id = $1 AND n.deleted_at IS NOT NULL
+       ORDER BY n.deleted_at DESC`,
+      [user.id],
+    );
+    return sendJson(res, 200, { notes: rows.map(noteRow) });
+  }
+
   if (req.method === 'POST' && pathname === '/api/notes') {
     const input = cleanNote(await readJson(req));
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `INSERT INTO notes(owner_id, title, body, pinned) VALUES ($1,$2,$3,$4) RETURNING id`,
+        [user.id, input.title, input.body, input.pinned || false],
+      );
+      if (input.tags) await replaceNoteTags(client, rows[0].id, input.tags);
+      const full = await client.query(`${noteSelect} WHERE n.id = $2`, [user.id, rows[0].id]);
+      await client.query('COMMIT');
+      return sendJson(res, 201, { note: noteRow(full.rows[0]) });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
+  }
+
+  const restoreMatch = pathname.match(/^\/api\/notes\/(\d+)\/restore$/);
+  if (restoreMatch && req.method === 'POST') {
     const { rows } = await query(
-      `INSERT INTO notes(owner_id, title, body, pinned) VALUES ($1,$2,$3,$4)
-       RETURNING *, (SELECT username FROM users WHERE id = $1) AS owner_username, 'owner' AS relation, '[]'::json AS shared_with`,
-      [user.id, input.title, input.body, input.pinned || false],
+      `UPDATE notes SET deleted_at = NULL, updated_at = now()
+       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NOT NULL RETURNING id`,
+      [restoreMatch[1], user.id],
     );
-    return sendJson(res, 201, { note: noteRow(rows[0]) });
+    if (!rows[0]) throw new HttpError(404, 'Note introuvable dans la corbeille.');
+    const full = await query(`${noteSelect} WHERE n.id = $2`, [user.id, rows[0].id]);
+    return sendJson(res, 200, { note: noteRow(full.rows[0]) });
+  }
+
+  const permanentMatch = pathname.match(/^\/api\/notes\/(\d+)\/permanent$/);
+  if (permanentMatch && req.method === 'DELETE') {
+    const { rows } = await query(
+      `DELETE FROM notes WHERE id = $1 AND owner_id = $2 AND deleted_at IS NOT NULL RETURNING id`,
+      [permanentMatch[1], user.id],
+    );
+    if (!rows[0]) throw new HttpError(404, 'Note introuvable dans la corbeille.');
+    return sendJson(res, 200, { ok: true });
   }
 
   const noteMatch = pathname.match(/^\/api\/notes\/(\d+)$/);
@@ -515,20 +609,31 @@ async function handleApi(req, res, url) {
     const body = 'body' in input ? input.body : note.body;
     const pinned = 'pinned' in input ? input.pinned : note.pinned;
     if (!title && !body.trim()) throw new HttpError(400, 'La note est vide.');
-    const { rows } = await query(
-      `UPDATE notes SET title=$1, body=$2, pinned=$3, updated_at=now() WHERE id=$4
-       RETURNING *, (SELECT username FROM users WHERE id = owner_id) AS owner_username,
-       $5::text AS relation, '[]'::json AS shared_with`,
-      [title, body, pinned, note.id, note.relation],
-    );
-    return sendJson(res, 200, { note: noteRow(rows[0]) });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'UPDATE notes SET title=$1, body=$2, pinned=$3, updated_at=now() WHERE id=$4 AND deleted_at IS NULL',
+        [title, body, pinned, note.id],
+      );
+      if ('tags' in input) await replaceNoteTags(client, note.id, input.tags);
+      const full = await client.query(`${noteSelect} WHERE n.id = $2`, [user.id, note.id]);
+      await client.query('COMMIT');
+      return sendJson(res, 200, { note: noteRow(full.rows[0]) });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
   }
 
   if (noteMatch && req.method === 'DELETE') {
     const note = await getAccessibleNote(noteMatch[1], user.id);
     if (note.relation !== 'owner') throw new HttpError(403, 'Seul le propriétaire peut supprimer cette note.');
-    await query('DELETE FROM notes WHERE id = $1 AND owner_id = $2', [note.id, user.id]);
-    return sendJson(res, 200, { ok: true });
+    await query(
+      'UPDATE notes SET deleted_at = now() WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL',
+      [note.id, user.id],
+    );
+    return sendJson(res, 200, { ok: true, trashed: true });
   }
 
   const shareMatch = pathname.match(/^\/api\/notes\/(\d+)\/shares$/);
@@ -596,7 +701,10 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(port, () => console.log(`Application de notes sur http://localhost:${port}`));
+server.listen(port, () => {
+  console.log(`Application de notes sur http://localhost:${port}`);
+  purgeExpiredTrash().catch((error) => console.error('Purge de la corbeille impossible :', error.message || error));
+});
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => server.close(async () => { await pool.end(); process.exit(0); }));
