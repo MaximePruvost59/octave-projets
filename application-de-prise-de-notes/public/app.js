@@ -8,6 +8,45 @@
  * indépendantes, pas de module partagé à charger.
  */
 import { renderMarkdown } from '/markdown.js';
+import {
+  applyStaticI18n, getLanguage, localeFor, normalizeLanguage, setLanguage as setI18nLanguage,
+  storeLanguage, storedLanguage, t,
+} from '/i18n.js';
+
+// Langue : stockée en localStorage pour l’écran de connexion, et en
+// base (users.language) une fois connecté. La bascule est immédiate :
+// les textes statiques sont réappliqués et les listes re-rendues.
+async function applyLanguage(lang, { save = true } = {}) {
+  const next = setI18nLanguage(lang);
+  storeLanguage(next);
+  applyStaticI18n();
+  for (const id of ['languageSelect', 'authLanguageSelect', 'accountLanguageSelect']) {
+    const el = $(id);
+    if (el) el.value = next;
+  }
+  setMode(mode);
+  refreshEditorControls();
+  renderEditingTags();
+  renderSharedWith();
+  renderTagFilters();
+  if (previewOpen) {
+    $('previewBtn').textContent = t('editor.previewHide');
+    renderPreview();
+  }
+  $('trashBtn').textContent = trashOpen ? t('notes.hideTrash') : t('notes.trash');
+  if (currentUser && save) {
+    try { await api('/api/auth/language', { method: 'POST', body: JSON.stringify({ language: next }) }); } catch { /* le choix local reste appliqué */ }
+  }
+  if (currentUser) await loadNotes().catch(() => {});
+  if (trashOpen) await loadTrash().catch(() => {});
+}
+
+function bindLanguageSelect(id) {
+  const el = $(id);
+  if (el) el.addEventListener('change', () => { applyLanguage(el.value).catch(() => {}); });
+}
+setI18nLanguage(storedLanguage());
+
 
 const $ = (id) => document.getElementById(id);
 let mode = 'login';
@@ -29,13 +68,14 @@ async function api(path, options = {}) {
     ...options,
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Une erreur est survenue.');
+  if (!response.ok) throw new Error(data.error || t('common.error'));
   return data;
 }
 
 let currentUser = null;
 function showApp(user) {
   currentUser = user;
+  if (user.language) applyLanguage(user.language, { save: false }).catch(() => {});
   $('authView').classList.add('hidden');
   $('recoveryView').classList.add('hidden');
   $('appView').classList.remove('hidden');
@@ -68,14 +108,14 @@ function noteCard(note) {
   pin.className = 'pin';
   pin.textContent = note.pinned ? '📌' : '';
   const title = document.createElement('h3');
-  title.textContent = note.title || 'Sans titre';
+  title.textContent = note.title || t('notes.untitled');
   const body = document.createElement('p');
   body.textContent = note.body;
   const meta = document.createElement('small');
   meta.className = 'meta';
   meta.textContent = note.relation === 'shared'
-    ? `Partagée par ${note.ownerUsername}`
-    : (note.sharedWith.length ? `Partagée avec ${note.sharedWith.map((u) => u.username).join(', ')}` : 'Privée');
+    ? t('notes.sharedBy', { username: note.ownerUsername })
+    : (note.sharedWith.length ? t('notes.sharedWith', { users: note.sharedWith.map((u) => u.username).join(', ') }) : t('notes.private'));
   const tags = document.createElement('div');
   tags.className = 'note-tags';
   for (const tag of note.tags || []) {
@@ -103,7 +143,7 @@ function renderTagFilters() {
     });
     return btn;
   };
-  box.append(make('Toutes les étiquettes', ''));
+  box.append(make(t('notes.allTags'), ''));
   for (const tag of allTags) box.append(make(tag, tag));
   box.classList.toggle('hidden', allTags.length === 0);
 }
@@ -139,19 +179,19 @@ function trashCard(note) {
   meta.className = 'meta';
   const deleted = new Date(note.deletedAt);
   const purge = new Date(deleted.getTime() + 30 * 86400_000);
-  meta.textContent = `Supprimée le ${deleted.toLocaleDateString('fr-FR')} · effacement définitif le ${purge.toLocaleDateString('fr-FR')}`;
+  meta.textContent = t('trash.deletedOn', { deleted: deleted.toLocaleDateString(localeFor(getLanguage())), purge: purge.toLocaleDateString(localeFor(getLanguage())) });
   const actions = document.createElement('div');
   actions.className = 'trash-actions';
   const restore = document.createElement('button');
-  restore.type = 'button'; restore.className = 'btn small'; restore.textContent = 'Restaurer';
+  restore.type = 'button'; restore.className = 'btn small'; restore.textContent = t('trash.restore');
   restore.addEventListener('click', async () => {
     await api(`/api/notes/${note.id}/restore`, { method: 'POST', body: '{}' });
     await loadNotes();
   });
   const permanent = document.createElement('button');
-  permanent.type = 'button'; permanent.className = 'btn small danger'; permanent.textContent = 'Supprimer définitivement';
+  permanent.type = 'button'; permanent.className = 'btn small danger'; permanent.textContent = t('trash.deleteForever');
   permanent.addEventListener('click', async () => {
-    if (!confirm('Supprimer définitivement cette note ? Cette action est irréversible.')) return;
+    if (!confirm(t('trash.confirmDelete'))) return;
     await api(`/api/notes/${note.id}/permanent`, { method: 'DELETE' });
     await loadNotes();
   });
@@ -176,7 +216,7 @@ function renderSharedWith() {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = '×';
-    remove.title = `Retirer ${user.username}`;
+    remove.title = t('common.remove', { username: user.username });
     remove.addEventListener('click', async () => {
       try {
         await api(`/api/notes/${editing.id}/shares/${user.id}`, { method: 'DELETE' });
@@ -188,7 +228,7 @@ function renderSharedWith() {
     chip.append(remove);
     box.append(chip);
   }
-  if (!editing?.sharedWith?.length) box.textContent = 'Aucun destinataire.';
+  if (!editing?.sharedWith?.length) box.textContent = t('editor.noRecipients');
 }
 
 function renderEditingTags() {
@@ -201,7 +241,7 @@ function renderEditingTags() {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = '×';
-    remove.title = `Retirer l’étiquette ${tag}`;
+    remove.title = t('editor.removeTag', { tag });
     remove.addEventListener('click', () => {
       editingTags = editingTags.filter((t) => t !== tag);
       renderEditingTags();
@@ -210,16 +250,16 @@ function renderEditingTags() {
     chip.append(remove);
     box.append(chip);
   }
-  if (!editingTags.length) box.textContent = 'Aucune étiquette.';
+  if (!editingTags.length) box.textContent = t('editor.noTags');
 }
 
 function addTagFromInput() {
   const raw = $('tagInput').value;
   const tag = raw.trim().replace(/\s+/g, ' ').toLowerCase();
   if (!tag) return;
-  if (tag.length > 30) { $('editorError').textContent = 'Étiquette trop longue (30 caractères maximum).'; return; }
+  if (tag.length > 30) { $('editorError').textContent = t('editor.tagTooLong'); return; }
   if (!editingTags.includes(tag)) {
-    if (editingTags.length >= 10) { $('editorError').textContent = '10 étiquettes maximum par note.'; return; }
+    if (editingTags.length >= 10) { $('editorError').textContent = t('editor.tagsMax'); return; }
     editingTags = [...editingTags, tag].sort();
     renderEditingTags();
     markDirty();
@@ -232,7 +272,7 @@ function setSaveStatus(text) { $('saveStatus').textContent = text; }
 function markDirty() {
   editorDirty = true;
   editorVersion += 1;
-  setSaveStatus('Modifications non enregistrées');
+  setSaveStatus(t('editor.unsaved'));
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { saveNote().catch(() => {}); }, 800);
 }
@@ -246,12 +286,12 @@ async function saveNote() {
   if (!editorDirty) return true;
   const payload = { title: $('noteTitle').value, body: $('noteBody').value, tags: [...editingTags] };
   if (!payload.title.trim() && !payload.body.trim()) {
-    setSaveStatus('Modifications non enregistrées');
-    $('editorError').textContent = 'La note est vide.';
+    setSaveStatus(t('editor.unsaved'));
+    $('editorError').textContent = t('editor.noteEmpty');
     return false;
   }
   const version = editorVersion;
-  setSaveStatus('Enregistrement…');
+  setSaveStatus(t('editor.saving'));
   saveInFlight = (async () => {
     try {
       const data = editing
@@ -264,10 +304,10 @@ async function saveNote() {
         editorDirty = false;
         editingTags = [...(data.note.tags || [])];
         renderEditingTags();
-        setSaveStatus('Enregistré');
+        setSaveStatus(t('editor.saved'));
       } else {
         // Le texte a changé pendant l’envoi : on ne l’écrase pas, on resauvegarde.
-        setSaveStatus('Modifications non enregistrées');
+        setSaveStatus(t('editor.unsaved'));
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => { saveNote().catch(() => {}); }, 800);
       }
@@ -277,7 +317,7 @@ async function saveNote() {
     } catch (error) {
       // Le texte reste dans l’éditeur, rien n’est perdu.
       editorDirty = true;
-      setSaveStatus('Échec d’enregistrement — texte conservé');
+      setSaveStatus(t('editor.saveFailed'));
       $('editorError').textContent = error.message;
       return false;
     } finally {
@@ -292,12 +332,12 @@ async function saveNote() {
 let previewOpen = false;
 function renderPreview() {
   $('notePreview').innerHTML = renderMarkdown($('noteBody').value)
-    || '<p class="muted">Rien à prévisualiser.</p>';
+    || `<p class="muted">${t('editor.previewEmpty')}</p>`;
 }
 $('previewBtn').addEventListener('click', () => {
   previewOpen = !previewOpen;
   $('notePreview').classList.toggle('hidden', !previewOpen);
-  $('previewBtn').textContent = previewOpen ? 'Masquer l’aperçu' : 'Aperçu Markdown';
+  $('previewBtn').textContent = previewOpen ? t('editor.previewHide') : t('editor.previewShow');
   if (previewOpen) renderPreview();
 });
 $('notePreview').addEventListener('change', (event) => {
@@ -323,10 +363,10 @@ async function loadVersions() {
     const row = document.createElement('div');
     row.className = 'version-row';
     const label = document.createElement('span');
-    const when = new Date(version.createdAt).toLocaleString('fr-FR');
-    label.textContent = `${when} · par ${version.editorUsername} · ${version.title || 'Sans titre'}`;
+    const when = new Date(version.createdAt).toLocaleString(localeFor(getLanguage()));
+    label.textContent = t('editor.historyBy', { date: when, username: version.editorUsername, title: version.title || t('notes.untitled') });
     const btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'btn small'; btn.textContent = 'Restaurer';
+    btn.type = 'button'; btn.className = 'btn small'; btn.textContent = t('editor.restore');
     btn.addEventListener('click', async () => {
       if (editorDirty && !(await saveNote())) return;
       try {
@@ -337,7 +377,7 @@ async function loadVersions() {
         $('noteBody').value = data.note.body;
         renderEditingTags();
         if (previewOpen) renderPreview();
-        setSaveStatus('Version restaurée');
+        setSaveStatus(t('editor.restored'));
         await loadVersions();
         await loadNotes();
       } catch (error) { $('editorError').textContent = error.message; }
@@ -348,12 +388,12 @@ async function loadVersions() {
 }
 
 function refreshEditorControls() {
-  $('editorTitle').textContent = editing ? 'Modifier la note' : 'Nouvelle note';
+  $('editorTitle').textContent = editing ? t('editor.edit') : t('editor.new');
   $('shareBox').classList.toggle('hidden', !editing || editing.relation !== 'owner');
   $('deleteNoteBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
   $('leaveShareBtn').classList.toggle('hidden', !editing || editing.relation !== 'shared');
   $('pinNoteBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
-  $('pinNoteBtn').textContent = editing?.pinned ? 'Désépingler' : 'Épingler';
+  $('pinNoteBtn').textContent = editing?.pinned ? t('editor.unpin') : t('editor.pin');
 }
 
 function openEditor(note = null) {
@@ -367,7 +407,7 @@ function openEditor(note = null) {
   $('shareUsername').value = '';
   $('shareResults').replaceChildren();
   $('tagInput').value = '';
-  setSaveStatus(note ? 'Enregistré' : '');
+  setSaveStatus(note ? t('editor.saved') : '');
   refreshEditorControls();
   renderEditingTags();
   renderSharedWith();
@@ -379,35 +419,39 @@ function openEditor(note = null) {
 function setMode(next) {
   mode = next;
   const titles = {
-    login: 'Connexion', register: 'Inscription', forgot: 'Mot de passe oublié',
-    reset: 'Mot de passe oublié', resetToken: 'Nouveau mot de passe',
+    login: t('auth.loginTitle'), register: t('auth.registerTitle'), forgot: t('auth.forgotTitle'),
+    reset: t('auth.resetTitle'), resetToken: t('auth.resetTokenTitle'),
   };
   const submits = {
-    login: 'Se connecter', register: 'Créer mon compte', forgot: 'Recevoir le lien par e-mail',
-    reset: 'Réinitialiser le mot de passe', resetToken: 'Choisir ce mot de passe',
+    login: t('auth.submitLogin'), register: t('auth.submitRegister'), forgot: t('auth.submitForgot'),
+    reset: t('auth.submitReset'), resetToken: t('auth.submitResetToken'),
   };
   const intros = {
-    login: 'Retrouvez vos notes et celles partagées avec vous.',
-    register: 'Un nom d’utilisateur suffit ; l’e-mail est optionnel et sert à réinitialiser le mot de passe.',
-    forgot: 'Entrez votre nom d’utilisateur ou votre adresse e-mail : si un compte correspond, un lien de réinitialisation sera envoyé.',
-    reset: 'Entrez votre nom d’utilisateur, votre code de récupération et un nouveau mot de passe.',
-    resetToken: 'Choisissez un nouveau mot de passe pour votre compte.',
+    login: t('auth.loginIntro'),
+    register: t('auth.registerIntro'),
+    forgot: t('auth.forgotIntro'),
+    reset: t('auth.resetIntro'),
+    resetToken: t('auth.resetTokenIntro'),
   };
   $('authTitle').textContent = titles[mode];
   $('authSubmit').textContent = submits[mode];
   $('authIntro').textContent = intros[mode];
   $('usernameLabel').classList.toggle('hidden', mode === 'resetToken');
-  $('usernameLabel').firstChild.textContent = mode === 'forgot' ? 'Nom d’utilisateur ou e-mail' : 'Nom d’utilisateur';
+  $('usernameLabel').firstChild.textContent = mode === 'forgot' ? t('auth.usernameOrEmail') : t('auth.username');
   $('username').required = mode !== 'resetToken';
   $('emailLabel').classList.toggle('hidden', mode !== 'register');
+  $('emailLabel').firstChild.textContent = t('auth.emailOptional');
+  $('email').placeholder = t('auth.emailPlaceholder');
+  $('recoveryLabel').firstChild.textContent = t('auth.recoveryCode');
+  $('recoveryCode').placeholder = t('auth.recoveryPlaceholder');
   $('passwordLabel').classList.toggle('hidden', mode === 'forgot');
   $('password').required = mode !== 'forgot';
   $('recoveryLabel').classList.toggle('hidden', mode !== 'reset');
   $('recoveryCode').required = mode === 'reset';
-  $('passwordLabel').firstChild.textContent = (mode === 'reset' || mode === 'resetToken') ? 'Nouveau mot de passe' : 'Mot de passe';
+  $('passwordLabel').firstChild.textContent = (mode === 'reset' || mode === 'resetToken') ? t('auth.newPassword') : t('auth.password');
   $('password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
-  $('toggleAuth').textContent = mode === 'register' ? 'Déjà un compte ? Se connecter' : 'Pas encore de compte ? S’inscrire';
-  $('toggleReset').textContent = (mode === 'forgot' || mode === 'reset' || mode === 'resetToken') ? 'Retour à la connexion' : 'Mot de passe oublié ?';
+  $('toggleAuth').textContent = mode === 'register' ? t('auth.toLogin') : t('auth.toRegister');
+  $('toggleReset').textContent = (mode === 'forgot' || mode === 'reset' || mode === 'resetToken') ? t('auth.backToLogin') : t('auth.forgot');
   $('toggleRecovery').classList.toggle('hidden', mode !== 'forgot');
   $('authError').textContent = '';
   $('authOk').textContent = '';
@@ -439,7 +483,7 @@ $('authForm').addEventListener('submit', async (event) => {
       });
       history.replaceState(null, '', '/');
       setMode('login');
-      $('authOk').textContent = 'Mot de passe réinitialisé. Connectez-vous avec le nouveau.';
+      $('authOk').textContent = t('auth.resetDone');
       return;
     }
     if (mode === 'reset') {
@@ -452,7 +496,7 @@ $('authForm').addEventListener('submit', async (event) => {
         }),
       });
       setMode('login');
-      $('authError').textContent = 'Mot de passe réinitialisé. Voici votre nouveau code de récupération, notez-le : ' + data.recoveryCode;
+      $('authError').textContent = t('auth.resetDoneRecovery') + data.recoveryCode;
       return;
     }
     const data = await api(`/api/auth/${mode}`, {
@@ -460,7 +504,7 @@ $('authForm').addEventListener('submit', async (event) => {
       body: JSON.stringify({
         username: $('username').value,
         password: $('password').value,
-        ...(mode === 'register' ? { email: $('email').value } : {}),
+        ...(mode === 'register' ? { email: $('email').value, language: getLanguage() } : {}),
       }),
     });
     if (mode === 'register' && data.recoveryCode) { showRecoveryCode(data.recoveryCode, data.user); return; }
@@ -486,7 +530,7 @@ $('changePasswordForm').addEventListener('submit', async (event) => {
       body: JSON.stringify({ currentPassword: $('currentPassword').value, newPassword: $('newPassword').value }),
     });
     event.target.reset();
-    $('accountOk').textContent = 'Mot de passe changé. Les autres sessions ont été fermées.';
+    $('accountOk').textContent = t('account.passwordChanged');
   } catch (error) { $('accountError').textContent = error.message; }
 });
 
@@ -502,8 +546,8 @@ $('changeEmailForm').addEventListener('submit', async (event) => {
     $('accountEmail').value = data.user.email || '';
     $('emailPassword').value = '';
     $('accountOk').textContent = data.user.email
-      ? 'Adresse e-mail enregistrée.'
-      : 'Adresse e-mail retirée. Le code de récupération reste votre moyen de réinitialisation.';
+      ? t('account.emailSaved')
+      : t('account.emailRemoved');
   } catch (error) { $('accountError').textContent = error.message; }
 });
 
@@ -518,12 +562,13 @@ $('regenRecoveryForm').addEventListener('submit', async (event) => {
     event.target.reset();
     $('newRecoveryCode').textContent = data.recoveryCode;
     $('newRecoveryCode').classList.remove('hidden');
-    $('accountOk').textContent = 'Nouveau code généré : notez-le, il ne sera plus affiché.';
+    $('accountOk').textContent = t('account.recoveryGenerated');
   } catch (error) { $('accountError').textContent = error.message; }
 });
 
 $('logoutBtn').addEventListener('click', async () => {
   await api('/api/auth/logout', { method: 'POST', body: '{}' });
+  currentUser = null;
   showAuth();
 });
 
@@ -536,7 +581,7 @@ $('newNoteBtn').addEventListener('click', () => openEditor());
 $('trashBtn').addEventListener('click', async () => {
   trashOpen = !trashOpen;
   $('trashView').classList.toggle('hidden', !trashOpen);
-  $('trashBtn').textContent = trashOpen ? 'Masquer la corbeille' : 'Corbeille';
+  $('trashBtn').textContent = trashOpen ? t('notes.hideTrash') : t('notes.trash');
   if (trashOpen) await loadTrash().catch((e) => console.error(e));
 });
 $('noteTitle').addEventListener('input', markDirty);
@@ -570,7 +615,7 @@ $('pinNoteBtn').addEventListener('click', async () => {
 
 $('deleteNoteBtn').addEventListener('click', async () => {
   clearTimeout(saveTimer); editorDirty = false;
-  if (!confirm('Mettre cette note à la corbeille ? Elle pourra être restaurée pendant 30 jours.')) return;
+  if (!confirm(t('editor.confirmTrash'))) return;
   try {
     await api(`/api/notes/${editing.id}`, { method: 'DELETE' });
     $('editor').close();
@@ -580,7 +625,7 @@ $('deleteNoteBtn').addEventListener('click', async () => {
 
 $('leaveShareBtn').addEventListener('click', async () => {
   clearTimeout(saveTimer); editorDirty = false;
-  if (!confirm('Quitter le partage de cette note ?')) return;
+  if (!confirm(t('editor.confirmLeave'))) return;
   try {
     await api(`/api/notes/${editing.id}/shares/me`, { method: 'DELETE' });
     $('editor').close();
@@ -598,17 +643,17 @@ function renderShareResults(users, query) {
   const box = $('shareResults');
   box.replaceChildren();
   if (query.length < 2) {
-    if (query.length === 1) box.textContent = 'Tapez au moins 2 caractères.';
+    if (query.length === 1) box.textContent = t('editor.shareMinChars');
     return;
   }
   const candidates = users.filter((u) => !editing?.sharedWith?.some((s) => s.id === u.id));
-  if (!candidates.length) { box.textContent = 'Aucun utilisateur trouvé.'; return; }
+  if (!candidates.length) { box.textContent = t('editor.shareNoUser'); return; }
   for (const candidate of candidates) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'share-result';
     btn.textContent = candidate.username;
-    btn.title = `Partager avec ${candidate.username}`;
+    btn.title = t('editor.shareWith', { username: candidate.username });
     btn.addEventListener('click', async () => {
       try {
         const { user } = await api(`/api/notes/${editing.id}/shares`, {
@@ -636,6 +681,12 @@ $('shareUsername').addEventListener('input', () => {
     renderShareResults(users, query);
   }, 200);
 });
+
+applyStaticI18n();
+bindLanguageSelect('languageSelect');
+bindLanguageSelect('authLanguageSelect');
+bindLanguageSelect('accountLanguageSelect');
+setMode('login');
 
 const resetToken = new URLSearchParams(location.search).get('token');
 if (resetToken) {

@@ -1,0 +1,155 @@
+/**
+ * Internationalisation côté serveur (français / anglais).
+ *
+ * Une seule source de vérité pour les messages renvoyés au front :
+ * chaque message est une clé, traduite ici. Le français reste la
+ * langue par défaut ; l’anglais est choisi par le compte (colonne
+ * users.language) ou, pour les visiteurs non connectés, par
+ * l’en-tête Accept-Language.
+ *
+ * Les messages d’erreur de validation (auth.js, notes.js) acceptent
+ * une langue en paramètre optionnel (défaut 'fr') pour ne pas
+ * casser les appels existants.
+ */
+export const SUPPORTED_LANGUAGES = ['fr', 'en'];
+export const DEFAULT_LANGUAGE = 'fr';
+
+export function normalizeLanguage(value) {
+  const lang = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return SUPPORTED_LANGUAGES.includes(lang) ? lang : null;
+}
+
+/** Langue d’un compte, avec repli sur le français. */
+export function userLanguage(user) {
+  return normalizeLanguage(user?.language) || DEFAULT_LANGUAGE;
+}
+
+/** Locale Intl correspondante (dates). */
+export function localeFor(language) {
+  return normalizeLanguage(language) === 'en' ? 'en-GB' : 'fr-FR';
+}
+
+/**
+ * Langue d’un visiteur non connecté, d’après Accept-Language :
+ * anglais si la première langue préférée commence par « en »,
+ * français sinon.
+ */
+export function acceptLanguage(req) {
+  const header = typeof req?.headers?.['accept-language'] === 'string'
+    ? req.headers['accept-language'] : '';
+  const first = header.split(',')[0]?.trim().toLowerCase() || '';
+  return first.startsWith('en') ? 'en' : 'fr';
+}
+
+const STRINGS = {
+  fr: {
+    'error.usernameRequired': 'Nom d’utilisateur requis.',
+    'error.usernameFormat': 'Nom d’utilisateur : 3 à 40 caractères (lettres, chiffres, _ . -).',
+    'error.emailInvalid': 'Adresse e-mail invalide.',
+    'error.passwordMin': 'Mot de passe : 8 caractères minimum.',
+    'error.emailTaken': 'Cette adresse e-mail est déjà utilisée.',
+    'error.usernameTaken': 'Ce nom d’utilisateur est déjà pris.',
+    'error.invalidCredentials': 'Identifiants incorrects.',
+    'error.accountDisabled': 'Ce compte est désactivé. Contactez un administrateur.',
+    'error.recoveryInvalid': 'Nom d’utilisateur ou code de récupération incorrect.',
+    'error.routeNotFound': 'Route introuvable.',
+    'error.pageNotFound': 'Page introuvable.',
+    'error.internal': 'Erreur interne du serveur.',
+    'error.tooManyAttempts': 'Trop de tentatives. Réessayez dans quelques minutes.',
+    'error.requestTooLarge': 'Requête trop volumineuse.',
+    'error.jsonInvalid': 'JSON invalide.',
+    'error.loginRequired': 'Connexion requise.',
+    'error.adminOnly': 'Accès réservé aux administrateurs.',
+    'error.resetTokenInvalid': 'Lien de réinitialisation invalide ou expiré. Demandez-en un nouveau ou utilisez votre code de récupération.',
+    'error.currentPasswordWrong': 'Mot de passe actuel incorrect.',
+    'error.passwordWrong': 'Mot de passe incorrect.',
+    'error.titleInvalid': 'Titre invalide (200 caractères maximum).',
+    'error.bodyInvalid': 'Contenu invalide (50 000 caractères maximum).',
+    'error.pinInvalid': 'Épinglage invalide.',
+    'error.tagInvalid': 'Étiquette invalide (30 caractères maximum, lettres, chiffres, espaces, tirets et underscores).',
+    'error.tagsInvalid': 'Étiquettes invalides.',
+    'error.tagsTooMany': '{max} étiquettes maximum par note.',
+    'error.noteEmpty': 'La note est vide.',
+    'error.noteNotFound': 'Note introuvable.',
+    'error.versionNotFound': 'Version introuvable.',
+    'error.trashNoteNotFound': 'Note introuvable dans la corbeille.',
+    'error.onlyOwnerPin': 'Seul le propriétaire peut épingler cette note.',
+    'error.onlyOwnerDelete': 'Seul le propriétaire peut supprimer cette note.',
+    'error.onlyOwnerShare': 'Seul le propriétaire peut partager cette note.',
+    'error.onlyOwnerUnshare': 'Seul le propriétaire peut retirer un destinataire.',
+    'error.alreadyOwner': 'Vous êtes déjà propriétaire de cette note.',
+    'error.userNotFound': 'Utilisateur introuvable.',
+    'error.ownerCannotLeave': 'Le propriétaire ne peut pas quitter son propre partage.',
+    'error.exportFormatInvalid': 'Format d’export invalide (md ou json).',
+    'error.disabledBooleanRequired': 'Champ « disabled » booléen requis.',
+    'error.cannotDisableSelf': 'Vous ne pouvez pas désactiver votre propre compte admin.',
+    'error.cannotDeleteSelf': 'Vous ne pouvez pas supprimer votre propre compte admin.',
+    'error.languageInvalid': 'Langue invalide (fr ou en).',
+    'forgot.neutral': 'Si un compte correspond et possède une adresse e-mail, un lien de réinitialisation vient d’être envoyé.',
+    'export.title': 'Mes notes — export du {date}',
+    'export.untitled': 'Sans titre',
+    'export.sharedBy': 'Partagée par {username}',
+    'export.tags': 'Étiquettes : {tags}',
+    'export.updated': 'Modifiée le {date}',
+  },
+  en: {
+    'error.usernameRequired': 'Username is required.',
+    'error.usernameFormat': 'Username: 3 to 40 characters (letters, numbers, _ . -).',
+    'error.emailInvalid': 'Invalid email address.',
+    'error.passwordMin': 'Password: at least 8 characters.',
+    'error.emailTaken': 'This email address is already in use.',
+    'error.usernameTaken': 'This username is already taken.',
+    'error.invalidCredentials': 'Incorrect username or password.',
+    'error.accountDisabled': 'This account is disabled. Please contact an administrator.',
+    'error.recoveryInvalid': 'Incorrect username or recovery code.',
+    'error.routeNotFound': 'Route not found.',
+    'error.pageNotFound': 'Page not found.',
+    'error.internal': 'Internal server error.',
+    'error.tooManyAttempts': 'Too many attempts. Please try again in a few minutes.',
+    'error.requestTooLarge': 'Request too large.',
+    'error.jsonInvalid': 'Invalid JSON.',
+    'error.loginRequired': 'Sign-in required.',
+    'error.adminOnly': 'Access restricted to administrators.',
+    'error.resetTokenInvalid': 'Reset link is invalid or expired. Request a new one or use your recovery code.',
+    'error.currentPasswordWrong': 'Current password is incorrect.',
+    'error.passwordWrong': 'Incorrect password.',
+    'error.titleInvalid': 'Invalid title (200 characters maximum).',
+    'error.bodyInvalid': 'Invalid content (50,000 characters maximum).',
+    'error.pinInvalid': 'Invalid pin value.',
+    'error.tagInvalid': 'Invalid tag (30 characters maximum, letters, numbers, spaces, hyphens and underscores).',
+    'error.tagsInvalid': 'Invalid tags.',
+    'error.tagsTooMany': 'Maximum {max} tags per note.',
+    'error.noteEmpty': 'The note is empty.',
+    'error.noteNotFound': 'Note not found.',
+    'error.versionNotFound': 'Version not found.',
+    'error.trashNoteNotFound': 'Note not found in the trash.',
+    'error.onlyOwnerPin': 'Only the owner can pin this note.',
+    'error.onlyOwnerDelete': 'Only the owner can delete this note.',
+    'error.onlyOwnerShare': 'Only the owner can share this note.',
+    'error.onlyOwnerUnshare': 'Only the owner can remove a recipient.',
+    'error.alreadyOwner': 'You already own this note.',
+    'error.userNotFound': 'User not found.',
+    'error.ownerCannotLeave': 'The owner cannot leave their own share.',
+    'error.exportFormatInvalid': 'Invalid export format (md or json).',
+    'error.disabledBooleanRequired': 'A boolean “disabled” field is required.',
+    'error.cannotDisableSelf': 'You cannot disable your own admin account.',
+    'error.cannotDeleteSelf': 'You cannot delete your own admin account.',
+    'error.languageInvalid': 'Invalid language (fr or en).',
+    'forgot.neutral': 'If an account matches and has an email address, a reset link has just been sent.',
+    'export.title': 'My notes — exported on {date}',
+    'export.untitled': 'Untitled',
+    'export.sharedBy': 'Shared by {username}',
+    'export.tags': 'Tags: {tags}',
+    'export.updated': 'Updated on {date}',
+  },
+};
+
+/** Traduction d’une clé, avec interpolation {nom}. */
+export function serverT(language, key, vars = {}) {
+  const lang = normalizeLanguage(language) || DEFAULT_LANGUAGE;
+  let text = STRINGS[lang][key] ?? STRINGS[DEFAULT_LANGUAGE][key] ?? key;
+  for (const [name, value] of Object.entries(vars)) {
+    text = text.replaceAll(`{${name}}`, String(value));
+  }
+  return text;
+}

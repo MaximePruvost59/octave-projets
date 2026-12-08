@@ -25,6 +25,7 @@ import { purgeExpiredTrash } from './notes.js';
 import { handleAuth } from './routes/auth.js';
 import { handleAdmin } from './routes/admin.js';
 import { handleNotes } from './routes/notes.js';
+import { acceptLanguage, serverT } from './i18n.js';
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -41,6 +42,7 @@ const staticFiles = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'],
   '/admin.js': ['admin.js', 'text/javascript; charset=utf-8'],
+  '/i18n.js': ['i18n.js', 'text/javascript; charset=utf-8'],
 };
 
 async function handleApi(req, res, url) {
@@ -68,14 +70,14 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     const file = staticFiles[url.pathname];
-    if (!file || req.method !== 'GET') throw new HttpError(404, 'Page introuvable.');
+    if (!file || req.method !== 'GET') throw new HttpError(404, serverT(acceptLanguage(req), 'error.pageNotFound'));
     const content = await readFile(path.join(publicDir, file[0]));
     res.writeHead(200, { 'Content-Type': file[1], 'Cache-Control': 'no-cache' });
     res.end(content);
   } catch (error) {
     if (error instanceof HttpError) return sendJson(res, error.status, { error: error.message });
     console.error(error);
-    return sendJson(res, 500, { error: 'Erreur interne du serveur.' });
+    return sendJson(res, 500, { error: serverT(acceptLanguage(req), 'error.internal') });
   }
 });
 

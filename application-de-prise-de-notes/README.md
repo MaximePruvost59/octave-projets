@@ -5,6 +5,7 @@ Version autonome de **Notave**, l’application de notes au fedora : interface w
 ## Fonctionnalités
 
 - Inscription simplement avec un **nom d’utilisateur unique** (insensible à la casse) et un mot de passe, connexion, déconnexion
+- **Français / English** : sélecteur de langue sur l’écran de connexion, dans l’app et dans le panel admin ; la préférence est stockée en base (`users.language`, défaut `fr`) et en `localStorage` avant connexion, la bascule est immédiate sans rechargement, et l’e-mail de réinitialisation est envoyé dans la langue du compte
 - Mots de passe hachés avec **scrypt** (sel aléatoire par utilisateur)
 - **Code de récupération** généré à l’inscription, affiché une seule fois, stocké haché en base : il permet de réinitialiser un mot de passe oublié (rotation du code après usage, invalidation de toutes les sessions). Régénérable depuis « Mon compte »
 - **E-mail optionnel** (à l’inscription ou dans « Mon compte », unique si renseigné) et **réinitialisation par e-mail** via SMTP : lien à usage unique valable 30 minutes, jeton stocké haché, réponse toujours neutre (pas d’énumération de comptes). Sans SMTP configuré, le code de récupération reste le repli
@@ -36,12 +37,14 @@ application-de-prise-de-notes/
 │   ├── 002_users_admin_recovery.sql  # rôle, code de récupération, désactivation
 │   ├── 003_email_password_reset.sql  # e-mail optionnel, jetons de reset
 │   ├── 004_trash_and_tags.sql        # corbeille (deleted_at), étiquettes
-│   └── 005_versions_and_tag_case.sql  # historique des versions, étiquettes en minuscules
+│   ├── 005_versions_and_tag_case.sql  # historique des versions, étiquettes en minuscules
+│   └── 006_language.sql            # langue préférée du compte (fr/en, défaut fr)
 ├── public/               # Interface Liquid Glass (HTML/CSS/JS, sans build)
 │   ├── index.html        # Application
 │   ├── admin.html        # Panel d’administration (/admin)
 │   ├── styles.css
 │   ├── app.js
+│   ├── i18n.js           # Chaînes front fr/en, bascule immédiate, persistance localStorage
 │   ├── markdown.js       # Rendu Markdown léger échappé (aperçu, cases à cocher)
 │   └── admin.js
 ├── src/
@@ -52,7 +55,8 @@ application-de-prise-de-notes/
 │   ├── rate-limit.js     # Limitations anti-abus en mémoire
 │   ├── notes.js          # Domaine notes : validation, étiquettes, corbeille
 │   ├── auth.js           # Hachage scrypt, codes de récupération, validation
-│   ├── mailer.js         # Envoi SMTP (reset par e-mail), inactif sans configuration
+│   ├── mailer.js         # Envoi SMTP (reset par e-mail, fr/en selon la langue du compte), inactif sans configuration
+│   ├── i18n.js           # Chaînes serveur fr/en, langue du compte, Accept-Language
 │   ├── db.js             # Pool PostgreSQL (DATABASE_URL ou variables PG*)
 │   ├── migrate.js        # Applique les migrations SQL versionnées
 │   ├── seed-admin.js     # Crée/met à jour le compte admin (variables d’environnement)
@@ -180,6 +184,6 @@ npm ci
 npm test
 ```
 
-Elle couvre inscription et unicité du nom d’utilisateur, connexion, reset via code de récupération avec rotation et invalidation des sessions, e-mail optionnel et son unicité, reset par e-mail (réponse neutre, envoi capturé par un transport de test, jeton valide/expiré/réutilisé, comportement sans SMTP), changement de mot de passe, CRUD/épinglage/recherche des notes (dont insensible aux accents), export Markdown/JSON, rendu Markdown échappé, historique des versions et restauration, partage et autorisations, refus d’accès admin aux non-admins, seed admin, désactivation, reset admin et suppression de compte.
+Elle couvre inscription et unicité du nom d’utilisateur, connexion, reset via code de récupération avec rotation et invalidation des sessions, e-mail optionnel et son unicité, reset par e-mail (réponse neutre, envoi capturé par un transport de test, jeton valide/expiré/réutilisé, comportement sans SMTP), changement de mot de passe, CRUD/épinglage/recherche des notes (dont insensible aux accents), export Markdown/JSON, rendu Markdown échappé, historique des versions et restauration, partage et autorisations, refus d’accès admin aux non-admins, seed admin, désactivation, reset admin et suppression de compte, ainsi que l’internationalisation : langue par défaut, bascule et persistance en base, messages d’erreur et e-mail de reset en anglais, export dans la langue du compte, parité des dictionnaires fr/en.
 
 Syntaxe seule : `npm run test:syntax`. Test de bout en bout contre un serveur déjà démarré : `BASE_URL=http://localhost:3000 npm run test:smoke`.

@@ -10,6 +10,7 @@ import {
 } from '../auth.js';
 import { readJson, sendJson } from '../http.js';
 import { requireAdmin } from '../sessions.js';
+import { serverT, userLanguage } from '../i18n.js';
 
 export async function handleAdmin(req, res, pathname) {
   const admin = await requireAdmin(req);
@@ -42,25 +43,25 @@ export async function handleAdmin(req, res, pathname) {
   const userMatch = pathname.match(/^\/api\/admin\/users\/(\d+)$/);
   if (userMatch && req.method === 'PATCH') {
     const input = await readJson(req);
-    if (typeof input.disabled !== 'boolean') throw new HttpError(400, 'Champ « disabled » booléen requis.');
+    if (typeof input.disabled !== 'boolean') throw new HttpError(400, serverT(userLanguage(admin), 'error.disabledBooleanRequired'));
     if (Number(userMatch[1]) === Number(admin.id) && input.disabled) {
-      throw new HttpError(400, 'Vous ne pouvez pas désactiver votre propre compte admin.');
+      throw new HttpError(400, serverT(userLanguage(admin), 'error.cannotDisableSelf'));
     }
     const { rows } = await query(
       'UPDATE users SET disabled_at = CASE WHEN $1 THEN now() ELSE NULL END WHERE id = $2 RETURNING id, username, disabled_at',
       [input.disabled, userMatch[1]],
     );
-    if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable.');
+    if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
     if (input.disabled) await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
     return sendJson(res, 200, { user: { id: Number(rows[0].id), username: rows[0].username, disabled: Boolean(rows[0].disabled_at) } });
   }
 
   if (userMatch && req.method === 'DELETE') {
     if (Number(userMatch[1]) === Number(admin.id)) {
-      throw new HttpError(400, 'Vous ne pouvez pas supprimer votre propre compte admin.');
+      throw new HttpError(400, serverT(userLanguage(admin), 'error.cannotDeleteSelf'));
     }
     const { rows } = await query('DELETE FROM users WHERE id = $1 RETURNING id, username', [userMatch[1]]);
-    if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable.');
+    if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
     return sendJson(res, 200, { ok: true, deleted: { id: Number(rows[0].id), username: rows[0].username } });
   }
 
@@ -69,7 +70,7 @@ export async function handleAdmin(req, res, pathname) {
     const input = await readJson(req);
     const mode = input.mode === 'temporary-password' ? 'temporary-password' : 'recovery-code';
     const { rows } = await query('SELECT id, username FROM users WHERE id = $1', [resetMatch[1]]);
-    if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable.');
+    if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
     await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
     if (mode === 'temporary-password') {
       const temporaryPassword = generateTemporaryPassword();
@@ -85,5 +86,5 @@ export async function handleAdmin(req, res, pathname) {
     return sendJson(res, 200, { ok: true, mode, recoveryCode });
   }
 
-  throw new HttpError(404, 'Route introuvable.');
+  throw new HttpError(404, serverT(userLanguage(admin), 'error.routeNotFound'));
 }

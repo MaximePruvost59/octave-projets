@@ -4,9 +4,37 @@
  * L’autorisation réelle est côté serveur (requireAdmin) ; cette
  * page ne fait qu’afficher ce que l’API accepte de lui donner.
  */
+import {
+  applyStaticI18n, getLanguage, localeFor, setLanguage as setI18nLanguage,
+  storeLanguage, storedLanguage, t,
+} from '/i18n.js';
+
 const $ = (id) => document.getElementById(id);
 let users = [];
 let me = null;
+
+// Langue : localStorage avant connexion, puis langue du compte en base.
+async function applyLanguage(lang, { save = true } = {}) {
+  const next = setI18nLanguage(lang);
+  storeLanguage(next);
+  applyStaticI18n();
+  for (const id of ['languageSelect', 'authLanguageSelect']) {
+    const el = $(id);
+    if (el) el.value = next;
+  }
+  renderUsers();
+  if (me && save) {
+    try { await api('/api/auth/language', { method: 'POST', body: JSON.stringify({ language: next }) }); } catch { /* le choix local reste appliqué */ }
+  }
+}
+function bindLanguageSelect(id) {
+  const el = $(id);
+  if (el) el.addEventListener('change', () => { applyLanguage(el.value).catch(() => {}); });
+}
+setI18nLanguage(storedLanguage());
+applyStaticI18n();
+bindLanguageSelect('languageSelect');
+bindLanguageSelect('authLanguageSelect');
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -14,7 +42,7 @@ async function api(path, options = {}) {
     ...options,
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Une erreur est survenue.');
+  if (!response.ok) throw new Error(data.error || t('common.error'));
   return data;
 }
 
@@ -53,13 +81,13 @@ function renderUsers() {
   $('usersBody').replaceChildren(...rows.map((user) => {
     const tr = document.createElement('tr');
     const cells = [
-      user.username + (me && user.id === me.id ? ' (vous)' : ''),
-      user.role === 'admin' ? 'Admin' : 'Utilisateur',
-      user.disabled ? 'Désactivé' : 'Actif',
+      user.username + (me && user.id === me.id ? t('admin.you') : ''),
+      user.role === 'admin' ? t('admin.roleAdmin') : t('admin.roleUser'),
+      user.disabled ? t('admin.disabled') : t('admin.active'),
       String(user.notesCount),
       String(user.sharesReceived),
       String(user.sharesGiven),
-      new Date(user.createdAt).toLocaleDateString('fr-FR'),
+      new Date(user.createdAt).toLocaleDateString(localeFor(getLanguage())),
     ];
     for (const text of cells) {
       const td = document.createElement('td');
@@ -69,27 +97,27 @@ function renderUsers() {
     const actions = document.createElement('td');
     actions.className = 'actions';
     actions.append(
-      actionButton(user.disabled ? 'Réactiver' : 'Désactiver', '', () => act(async () => {
-        if (!user.disabled && !confirm(`Désactiver le compte ${user.username} ? Ses sessions seront fermées.`)) return;
+      actionButton(user.disabled ? t('admin.enable') : t('admin.disable'), '', () => act(async () => {
+        if (!user.disabled && !confirm(t('admin.confirmDisable', { username: user.username }))) return;
         await api(`/api/admin/users/${user.id}`, {
           method: 'PATCH', body: JSON.stringify({ disabled: !user.disabled }),
         });
       })),
-      actionButton('Nouveau code de récupération', '', () => act(async () => {
+      actionButton(t('admin.newRecovery'), '', () => act(async () => {
         const data = await api(`/api/admin/users/${user.id}/reset-password`, {
           method: 'POST', body: JSON.stringify({ mode: 'recovery-code' }),
         });
-        showSecret(`Code de récupération de ${user.username}`, data.recoveryCode);
+        showSecret(t('admin.secretTitleRecovery', { username: user.username }), data.recoveryCode);
       })),
-      actionButton('Mot de passe temporaire', '', () => act(async () => {
-        if (!confirm(`Réinitialiser le mot de passe de ${user.username} ?`)) return;
+      actionButton(t('admin.tempPassword'), '', () => act(async () => {
+        if (!confirm(t('admin.confirmTempPassword', { username: user.username }))) return;
         const data = await api(`/api/admin/users/${user.id}/reset-password`, {
           method: 'POST', body: JSON.stringify({ mode: 'temporary-password' }),
         });
-        showSecret(`Mot de passe temporaire de ${user.username}`, data.temporaryPassword);
+        showSecret(t('admin.secretTitleTemp', { username: user.username }), data.temporaryPassword);
       })),
-      actionButton('Supprimer', 'danger', () => act(async () => {
-        if (!confirm(`Supprimer définitivement le compte ${user.username} et ses notes ?`)) return;
+      actionButton(t('admin.delete'), 'danger', () => act(async () => {
+        if (!confirm(t('admin.confirmDelete', { username: user.username }))) return;
         await api(`/api/admin/users/${user.id}`, { method: 'DELETE' });
       })),
     );
@@ -114,6 +142,7 @@ async function init() {
   }
   $('sessionBox').classList.remove('hidden');
   $('currentUser').textContent = me.username;
+  if (me.language) await applyLanguage(me.language, { save: false });
   if (me.role !== 'admin') { show('forbiddenView'); return; }
   show('adminView');
   await loadUsers();

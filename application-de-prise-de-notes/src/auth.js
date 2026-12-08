@@ -7,6 +7,7 @@
  * en réponse JSON { error } avec le statut porté.
  */
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
+import { serverT } from './i18n.js';
 import { promisify } from 'node:util';
 
 const scryptAsync = promisify(scrypt);
@@ -15,11 +16,11 @@ export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function cleanUsername(value) {
-  if (typeof value !== 'string') throw new HttpError(400, 'Nom d’utilisateur requis.');
+export function cleanUsername(value, language = 'fr') {
+  if (typeof value !== 'string') throw new HttpError(400, serverT(language, 'error.usernameRequired'));
   const username = value.trim();
   if (!/^[A-Za-z0-9_.-]{3,40}$/.test(username)) {
-    throw new HttpError(400, 'Nom d’utilisateur : 3 à 40 caractères (lettres, chiffres, _ . -).');
+    throw new HttpError(400, serverT(language, 'error.usernameFormat'));
   }
   return username;
 }
@@ -27,20 +28,20 @@ export function cleanUsername(value) {
 // E-mail optionnel : vide/absent -> null (inscription au seul username).
 // Validation de format simple ; l’unicité insensible à la casse est
 // assurée en base via email_normalized.
-export function cleanEmail(value) {
+export function cleanEmail(value, language = 'fr') {
   if (value === undefined || value === null) return null;
-  if (typeof value !== 'string') throw new HttpError(400, 'Adresse e-mail invalide.');
+  if (typeof value !== 'string') throw new HttpError(400, serverT(language, 'error.emailInvalid'));
   const email = value.trim();
   if (!email) return null;
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-    throw new HttpError(400, 'Adresse e-mail invalide.');
+    throw new HttpError(400, serverT(language, 'error.emailInvalid'));
   }
   return email;
 }
 
-export function cleanPassword(value) {
+export function cleanPassword(value, language = 'fr') {
   if (typeof value !== 'string' || value.length < 8 || value.length > 200) {
-    throw new HttpError(400, 'Mot de passe : 8 caractères minimum.');
+    throw new HttpError(400, serverT(language, 'error.passwordMin'));
   }
   return value;
 }

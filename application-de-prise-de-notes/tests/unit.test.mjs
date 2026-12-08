@@ -211,3 +211,142 @@ test('markdown : HTML injecté échappé, bloc de code brut', () => {
   assert.match(html, /<pre><code>\*\*pas gras\*\* &lt;b&gt;<\/code><\/pre>/);
   assert.doesNotMatch(html, /<strong>pas gras<\/strong>/);
 });
+
+import { normalizeLanguage, serverT, acceptLanguage, userLanguage, localeFor } from '../src/i18n.js';
+import { STRINGS as FRONT_STRINGS, t as frontT, setLanguage as setFrontLanguage, normalizeLanguage as frontNormalize } from '../public/i18n.js';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+test('i18n serveur : normalisation, langue utilisateur, Accept-Language', () => {
+  assert.equal(normalizeLanguage('en'), 'en');
+  assert.equal(normalizeLanguage('EN'), 'en');
+  assert.equal(normalizeLanguage('fr'), 'fr');
+  assert.equal(normalizeLanguage('de'), null);
+  assert.equal(normalizeLanguage(''), null);
+  assert.equal(normalizeLanguage(undefined), null);
+  assert.equal(userLanguage({ language: 'en' }), 'en');
+  assert.equal(userLanguage({}), 'fr');
+  assert.equal(userLanguage(null), 'fr');
+  assert.equal(userLanguage({ language: 'xx' }), 'fr');
+  assert.equal(localeFor('en'), 'en-GB');
+  assert.equal(localeFor('fr'), 'fr-FR');
+  assert.equal(acceptLanguage({ headers: { 'accept-language': 'en-US,en;q=0.9' } }), 'en');
+  assert.equal(acceptLanguage({ headers: { 'accept-language': 'fr-FR,fr;q=0.9' } }), 'fr');
+  assert.equal(acceptLanguage({ headers: {} }), 'fr');
+  assert.equal(acceptLanguage({}), 'fr');
+});
+
+test('i18n serveur : chaque clé a une traduction fr et en différente', () => {
+  for (const key of [
+    'error.usernameRequired', 'error.usernameFormat', 'error.emailInvalid', 'error.passwordMin',
+    'error.emailTaken', 'error.usernameTaken', 'error.invalidCredentials', 'error.accountDisabled',
+    'error.recoveryInvalid', 'error.routeNotFound', 'error.pageNotFound', 'error.internal',
+    'error.tooManyAttempts', 'error.requestTooLarge', 'error.jsonInvalid', 'error.loginRequired',
+    'error.adminOnly', 'error.resetTokenInvalid', 'error.currentPasswordWrong', 'error.passwordWrong',
+    'error.titleInvalid', 'error.bodyInvalid', 'error.pinInvalid', 'error.tagInvalid',
+    'error.tagsInvalid', 'error.tagsTooMany', 'error.noteEmpty', 'error.noteNotFound',
+    'error.versionNotFound', 'error.trashNoteNotFound', 'error.onlyOwnerPin', 'error.onlyOwnerDelete',
+    'error.onlyOwnerShare', 'error.onlyOwnerUnshare', 'error.alreadyOwner', 'error.userNotFound',
+    'error.ownerCannotLeave', 'error.exportFormatInvalid', 'error.disabledBooleanRequired',
+    'error.cannotDisableSelf', 'error.cannotDeleteSelf', 'error.languageInvalid',
+    'forgot.neutral', 'export.title', 'export.untitled', 'export.sharedBy', 'export.tags', 'export.updated',
+  ]) {
+    const fr = serverT('fr', key, { max: 10, date: '2026-12-08', username: 'alice', tags: 'x' });
+    const en = serverT('en', key, { max: 10, date: '2026-12-08', username: 'alice', tags: 'x' });
+    assert.ok(fr.length > 0, key);
+    assert.ok(en.length > 0, key);
+    assert.notEqual(en, fr, key);
+    assert.doesNotMatch(en, /Réinitialise|Bonjour|mot de passe|utilisateur|étiquette|corbeille|introuvable|désactivé/i, key);
+  }
+  assert.equal(serverT('xx', 'error.noteNotFound'), serverT('fr', 'error.noteNotFound'));
+  assert.equal(serverT('en', 'error.tagsTooMany', { max: 10 }), 'Maximum 10 tags per note.');
+});
+
+test('validation localisée : messages d’erreur en anglais sur demande', () => {
+  assert.throws(() => cleanUsername('ab', 'en'), /3 to 40/);
+  assert.throws(() => cleanUsername('ab'), /3 à 40/);
+  assert.throws(() => cleanEmail('pas-un-email', 'en'), /Invalid email/);
+  assert.throws(() => cleanPassword('court', 'en'), /at least 8 characters/);
+  assert.throws(() => normalizeTag('<script>', 'en'), /Invalid tag/);
+  assert.throws(() => cleanNote({ title: '', body: '' }, false, 'en'), /note is empty/i);
+});
+
+test('e-mail de reset en anglais : objet, corps, aucune chaîne française', () => {
+  const url = 'https://notes.exemple.fr/reset-password?token=abc';
+  const mail = buildResetEmail({ username: 'alice', resetUrl: url, language: 'en' });
+  assert.equal(mail.subject, 'Reset your password — Notave');
+  assert.match(mail.preheader, /30 minutes/);
+  assert.match(mail.text, /Hello alice,/);
+  assert.ok(mail.text.includes(url));
+  assert.match(mail.text, /expires in 30 minutes/);
+  assert.match(mail.text, /If you didn’t request this/);
+  assert.match(mail.html, />Choose a new password<\/a>/);
+  assert.match(mail.html, /lang="en"/);
+  assert.match(mail.html, />Reset your<br>password<\/h1>/);
+  for (const french of ['Réinitialise', 'Bonjour', 'mot de passe', 'Choisis', 'une seule fois', 'À très vite', 'ne pas y répondre', 'Le bouton ne fonctionne pas']) {
+    assert.ok(!mail.subject.includes(french), `sujet: ${french}`);
+    assert.ok(!mail.text.includes(french), `texte: ${french}`);
+    assert.ok(!mail.html.includes(french), `html: ${french}`);
+  }
+});
+
+test('export en anglais : titre, métadonnées, partages', () => {
+  const md = buildExport([
+    { id: 1, title: 'Recipe', body: 'Mix.', tags: ['cooking'], pinned: false, relation: 'owner', ownerUsername: 'alice', updatedAt: '2026-12-08T10:00:00Z' },
+    { id: 2, title: '', body: 'Shared.', tags: [], pinned: false, relation: 'shared', ownerUsername: 'bob', updatedAt: '2026-12-08T10:00:00Z' },
+  ], 'md', new Date('2026-12-08T12:00:00Z'), 'en');
+  assert.match(md, /^# My notes — exported on 2026-12-08/);
+  assert.match(md, /## Recipe/);
+  assert.match(md, /Tags: cooking/);
+  assert.match(md, /## Untitled/);
+  assert.match(md, /Shared by bob/);
+  assert.match(md, /Updated on 2026-12-08/);
+  assert.doesNotMatch(md, /Mes notes|Sans titre|Partagée par|Étiquettes|Modifiée/);
+});
+
+test('i18n front : parité des clés fr/en, aucune clé manquante', () => {
+  const frKeys = Object.keys(FRONT_STRINGS.fr).sort();
+  const enKeys = Object.keys(FRONT_STRINGS.en).sort();
+  assert.deepEqual(enKeys, frKeys);
+  assert.ok(frKeys.length > 80, `clés front: ${frKeys.length}`);
+  // Certains mots s’écrivent pareil dans les deux langues (noms propres,
+  // « Admin », « Notes », « Actions », format du code de récupération).
+  const identicalAllowed = new Set([
+    'app.admin', 'auth.recoveryPlaceholder', 'admin.title', 'admin.heading',
+    'admin.colNotes', 'admin.colActions', 'admin.roleAdmin',
+  ]);
+  for (const key of frKeys) {
+    if (!identicalAllowed.has(key)) assert.notEqual(FRONT_STRINGS.en[key], FRONT_STRINGS.fr[key], key);
+  }
+});
+
+test('i18n front : t() en anglais, sans chaîne française', () => {
+  setFrontLanguage('en');
+  assert.equal(frontT('auth.loginTitle'), 'Sign in');
+  assert.equal(frontT('notes.trash'), 'Trash');
+  assert.equal(frontT('editor.confirmTrash'), 'Move this note to the trash? You can restore it for 30 days.');
+  assert.equal(frontT('notes.sharedBy', { username: 'bob' }), 'Shared by bob');
+  assert.equal(frontNormalize('EN'), 'en');
+  assert.equal(frontNormalize('xx'), null);
+  for (const [key, value] of Object.entries(FRONT_STRINGS.en)) {
+    assert.doesNotMatch(value, /Connexion|Mot de passe|Corbeille|Étiquettes|Partagées|Réinitialiser|Déconnexion|Enregistrer|Restaurer|Supprimer définitivement/i, key);
+  }
+  setFrontLanguage('fr');
+  assert.equal(frontT('auth.loginTitle'), 'Connexion');
+});
+
+test('i18n front : toutes les clés utilisées dans le HTML existent', () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  for (const file of ['../public/index.html', '../public/admin.html']) {
+    const html = readFileSync(path.join(root, file), 'utf8');
+    for (const attr of ['data-i18n', 'data-i18n-placeholder', 'data-i18n-title', 'data-i18n-aria-label', 'data-i18n-html']) {
+      for (const match of html.matchAll(new RegExp(`${attr}="([^"]+)"`, 'g'))) {
+        const key = match[1];
+        assert.ok(key in FRONT_STRINGS.fr, `${file}: clé fr manquante ${key}`);
+        assert.ok(key in FRONT_STRINGS.en, `${file}: clé en manquante ${key}`);
+      }
+    }
+    assert.match(html, /id="(auth)?[Ll]anguageSelect"/);
+  }
+});

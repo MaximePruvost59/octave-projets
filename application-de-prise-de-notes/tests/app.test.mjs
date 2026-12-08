@@ -953,3 +953,139 @@ test('recherche de destinataires : filtrage, limite 8, exclusions, q court', asy
   const app = await (await fetch(`${base}/app.js`)).text();
   assert.match(app, /\/api\/users\?q=/);
 });
+
+test('langue : défaut français, inscription en anglais, persistance en base', async () => {
+  const frReg = await request('/api/auth/register', { method: 'POST', body: { username: `langfr_${suffix}z`, password } });
+  assert.equal(frReg.status, 201);
+  assert.equal(frReg.data.user.language, 'fr');
+
+  const enReg = await request('/api/auth/register', {
+    method: 'POST', body: { username: `langen_${suffix}z`, password, language: 'en' },
+  });
+  assert.equal(enReg.status, 201);
+  assert.equal(enReg.data.user.language, 'en');
+  const me = await request('/api/me', { cookie: enReg.cookie });
+  assert.equal(me.data.user.language, 'en');
+
+  // Langue invalide à l’inscription : repli sur le français.
+  const badReg = await request('/api/auth/register', {
+    method: 'POST', body: { username: `langbad_${suffix}z`, password, language: 'de' },
+  });
+  assert.equal(badReg.status, 201);
+  assert.equal(badReg.data.user.language, 'fr');
+});
+
+let langCookie;
+let langUser;
+test('langue : bascule via l’API, langue invalide refusée, message localisé', async () => {
+  langUser = `langswitch_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: langUser, password } });
+  assert.equal(reg.status, 201);
+  langCookie = reg.cookie;
+
+  const toEn = await request('/api/auth/language', { method: 'POST', cookie: langCookie, body: { language: 'en' } });
+  assert.equal(toEn.status, 200);
+  assert.equal(toEn.data.user.language, 'en');
+  assert.equal((await request('/api/me', { cookie: langCookie })).data.user.language, 'en');
+
+  const bad = await request('/api/auth/language', { method: 'POST', cookie: langCookie, body: { language: 'xx' } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.data.error, /Invalid language/);
+  assert.doesNotMatch(bad.data.error, /Langue invalide/);
+
+  const back = await request('/api/auth/language', { method: 'POST', cookie: langCookie, body: { language: 'fr' } });
+  assert.equal(back.status, 200);
+  assert.equal(back.data.user.language, 'fr');
+  assert.equal((await request('/api/auth/language', { method: 'POST', body: { language: 'en' } })).status, 401);
+});
+
+test('langue : messages d’erreur dans la langue du compte', async () => {
+  await request('/api/auth/language', { method: 'POST', cookie: langCookie, body: { language: 'en' } });
+  const badLogin = await request('/api/auth/login', { method: 'POST', body: { username: langUser, password: 'mauvais-mot-de-passe' } });
+  assert.equal(badLogin.status, 401);
+  assert.equal(badLogin.data.error, 'Incorrect username or password.');
+  const badNote = await request('/api/notes/999999', { method: 'PATCH', cookie: langCookie, body: { body: 'x' } });
+  assert.equal(badNote.status, 404);
+  assert.equal(badNote.data.error, 'Note not found.');
+  const badTag = await request('/api/notes', {
+    method: 'POST', cookie: langCookie, body: { title: 'T', body: 'B', tags: ['<script>'] },
+  });
+  assert.equal(badTag.status, 400);
+  assert.match(badTag.data.error, /Invalid tag/);
+  await request('/api/auth/language', { method: 'POST', cookie: langCookie, body: { language: 'fr' } });
+  const badLoginFr = await request('/api/auth/login', { method: 'POST', body: { username: langUser, password: 'mauvais-mot-de-passe' } });
+  assert.equal(badLoginFr.data.error, 'Identifiants incorrects.');
+});
+
+test('langue : Accept-Language pour les visiteurs non connectés', async () => {
+  const enRes = await fetch(`${base}/api/me`, { headers: { 'Accept-Language': 'en-US,en;q=0.9' } });
+  assert.equal(enRes.status, 401);
+  assert.equal((await enRes.json()).error, 'Sign-in required.');
+  const frRes = await fetch(`${base}/api/me`, { headers: { 'Accept-Language': 'fr-FR' } });
+  assert.equal((await frRes.json()).error, 'Connexion requise.');
+  const noHeader = await fetch(`${base}/api/me`);
+  assert.equal((await noHeader.json()).error, 'Connexion requise.');
+});
+
+test('langue : e-mail de reset en anglais quand le compte est en anglais', async () => {
+  const name = `langmail_${suffix}z`;
+  const email = `langmail_${suffix}@exemple.fr`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password, email } });
+  assert.equal(reg.status, 201);
+  const cookie = reg.cookie;
+  await request('/api/auth/language', { method: 'POST', cookie, body: { language: 'en' } });
+
+  const before = (await capturedMails()).length;
+  const forgot = await request('/api/auth/forgot-password', { method: 'POST', body: { identifier: name } });
+  assert.equal(forgot.status, 200);
+  // Message neutre dans la langue du compte.
+  assert.equal(forgot.data.message, 'If an account matches and has an email address, a reset link has just been sent.');
+  const mails = await capturedMails();
+  assert.equal(mails.length, before + 1);
+  const mail = mails[mails.length - 1];
+  assert.equal(mail.to, email);
+  assert.equal(mail.subject, 'Reset your password — Notave');
+  assert.match(mail.text, /Hello langmail_/);
+  assert.match(mail.html, />Choose a new password<\/a>/);
+  for (const french of ['Réinitialise', 'Bonjour', 'mot de passe', 'une seule fois', 'À très vite']) {
+    assert.ok(!mail.text.includes(french), `texte: ${french}`);
+    assert.ok(!mail.html.includes(french), `html: ${french}`);
+  }
+  // Le même compte en français reçoit l’e-mail en français.
+  await request('/api/auth/language', { method: 'POST', cookie, body: { language: 'fr' } });
+  await request('/api/auth/forgot-password', { method: 'POST', body: { identifier: name } });
+  const frMail = (await capturedMails()).at(-1);
+  assert.equal(frMail.subject, 'Réinitialise ton mot de passe — Notave');
+  assert.match(frMail.text, /Bonjour langmail_/);
+});
+
+test('langue : export Markdown dans la langue du compte', async () => {
+  const name = `langexport_${suffix}z`;
+  const cookie = await registerUser(name);
+  await request('/api/notes', { method: 'POST', cookie, body: { title: '', body: 'Shared body', tags: ['Export'] } });
+  await request('/api/auth/language', { method: 'POST', cookie, body: { language: 'en' } });
+  const res = await fetch(`${base}/api/notes/export?format=md`, { headers: { Cookie: cookie } });
+  assert.equal(res.status, 200);
+  const md = await res.text();
+  assert.match(md, /^# My notes — exported on \d{4}-\d{2}-\d{2}/);
+  assert.match(md, /## Untitled/);
+  assert.match(md, /Tags: export/);
+  assert.match(md, /Updated on \d{4}-\d{2}-\d{2}/);
+  assert.doesNotMatch(md, /Mes notes|Sans titre|Étiquettes|Modifiée/);
+});
+
+test('interface : sélecteur de langue et module i18n servis', async () => {
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /id="authLanguageSelect"/);
+  assert.match(html, /id="languageSelect"/);
+  assert.match(html, /id="accountLanguageSelect"/);
+  assert.match(html, /<option value="en">English<\/option>/);
+  const i18n = await fetch(`${base}/i18n.js`);
+  assert.equal(i18n.status, 200);
+  const i18nText = await i18n.text();
+  assert.match(i18nText, /Sign in/);
+  assert.match(i18nText, /My notes/);
+  const adminHtml = await (await fetch(`${base}/admin`)).text();
+  assert.match(adminHtml, /id="languageSelect"/);
+  assert.match(adminHtml, /id="authLanguageSelect"/);
+});

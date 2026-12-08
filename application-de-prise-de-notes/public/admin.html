@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Administration — Notave</title>
+  <title data-i18n="admin.title">Administration — Notave</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -15,49 +15,51 @@
           <path d="M33 52 C35 31 42 16 60 16 C78 16 85 31 87 52 C74 58 46 58 33 52 Z" fill="#211522" stroke="rgba(255,255,255,.28)"/>
           <path d="M46 19 C52 25 68 25 74 19 C68 15 52 15 46 19 Z" fill="#120b14"/>
           <path d="M34.5 44 C47 50 73 50 85.5 44 L87 52 C74 58 46 58 33 52 Z" fill="#7a1f35"/>
-        </svg><div><p class="eyebrow">Notave</p><h1>Administration</h1></div></div>
+        </svg><div><p class="eyebrow">Notave</p><h1 data-i18n="admin.heading">Administration</h1></div></div>
       <div id="sessionBox" class="session hidden">
         <span id="currentUser"></span>
-        <a class="btn ghost" href="/">Mes notes</a>
-        <button id="logoutBtn" class="btn ghost" type="button">Déconnexion</button>
+        <label class="lang-picker"><span class="visually-hidden" data-i18n="app.language">Langue</span><select id="languageSelect" aria-label="Langue"><option value="fr">Français</option><option value="en">English</option></select></label>
+        <a class="btn ghost" href="/" data-i18n="admin.myNotes">Mes notes</a>
+        <button id="logoutBtn" class="btn ghost" type="button" data-i18n="app.logout">Déconnexion</button>
       </div>
     </header>
 
     <section id="loginView" class="auth glass hidden">
+      <div class="lang-picker auth-lang"><label><span data-i18n="app.language">Langue</span><select id="authLanguageSelect" aria-label="Langue"><option value="fr">Français</option><option value="en">English</option></select></label></div>
       <div class="auth-brand compact"><svg class="fedora-logo" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
           <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
           <path d="M33 52 C35 31 42 16 60 16 C78 16 85 31 87 52 C74 58 46 58 33 52 Z" fill="#211522" stroke="rgba(255,255,255,.28)"/>
           <path d="M46 19 C52 25 68 25 74 19 C68 15 52 15 46 19 Z" fill="#120b14"/>
           <path d="M34.5 44 C47 50 73 50 85.5 44 L87 52 C74 58 46 58 33 52 Z" fill="#7a1f35"/>
         </svg><p class="auth-wordmark">Notave</p></div>
-      <h2>Connexion admin</h2>
-      <p class="muted">Connectez-vous avec le compte administrateur.</p>
+      <h2 data-i18n="admin.loginTitle">Connexion admin</h2>
+      <p class="muted" data-i18n="admin.loginIntro">Connectez-vous avec le compte administrateur.</p>
       <form id="loginForm">
-        <label>Nom d’utilisateur<input id="username" autocomplete="username" required minlength="3" maxlength="40"></label>
-        <label>Mot de passe<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
+        <label><span data-i18n="admin.username">Nom d’utilisateur</span><input id="username" autocomplete="username" required minlength="3" maxlength="40"></label>
+        <label><span data-i18n="admin.password">Mot de passe</span><input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
         <p id="loginError" class="error" role="alert"></p>
-        <button class="btn primary wide" type="submit">Se connecter</button>
+        <button class="btn primary wide" type="submit" data-i18n="admin.loginSubmit">Se connecter</button>
       </form>
     </section>
 
     <section id="forbiddenView" class="auth glass hidden">
-      <h2>Accès refusé</h2>
-      <p class="muted">Ce compte n’a pas le rôle administrateur.</p>
-      <a class="btn primary wide" href="/">Retour à mes notes</a>
+      <h2 data-i18n="admin.forbiddenTitle">Accès refusé</h2>
+      <p class="muted" data-i18n="admin.forbiddenIntro">Ce compte n’a pas le rôle administrateur.</p>
+      <a class="btn primary wide" href="/" data-i18n="admin.backToNotes">Retour à mes notes</a>
     </section>
 
     <section id="adminView" class="hidden">
       <div class="toolbar glass">
-        <input id="search" type="search" placeholder="Filtrer les utilisateurs…" aria-label="Filtrer">
-        <button id="refreshBtn" class="btn" type="button">Actualiser</button>
+        <input id="search" type="search" data-i18n-placeholder="admin.filterPlaceholder" placeholder="Filtrer les utilisateurs…" data-i18n-aria-label="admin.filterPlaceholder" aria-label="Filtrer">
+        <button id="refreshBtn" class="btn" type="button" data-i18n="admin.refresh">Actualiser</button>
       </div>
       <p id="adminError" class="error" role="alert"></p>
       <div class="table-wrap glass">
         <table>
           <thead>
             <tr>
-              <th>Utilisateur</th><th>Rôle</th><th>État</th><th>Notes</th>
-              <th>Partages reçus</th><th>Partages donnés</th><th>Créé le</th><th>Actions</th>
+              <th data-i18n="admin.colUser">Utilisateur</th><th data-i18n="admin.colRole">Rôle</th><th data-i18n="admin.colStatus">État</th><th data-i18n="admin.colNotes">Notes</th>
+              <th data-i18n="admin.colSharesReceived">Partages reçus</th><th data-i18n="admin.colSharesGiven">Partages donnés</th><th data-i18n="admin.colCreated">Créé le</th><th data-i18n="admin.colActions">Actions</th>
             </tr>
           </thead>
           <tbody id="usersBody"></tbody>
@@ -68,13 +70,13 @@
 
   <dialog id="secretDialog" class="glass-dialog">
     <div class="dialog-head">
-      <h2 id="secretTitle">Secret généré</h2>
+      <h2 id="secretTitle" data-i18n="admin.secretTitle">Secret généré</h2>
       <button id="closeSecret" class="icon-btn" type="button" aria-label="Fermer">×</button>
     </div>
-    <p class="muted">Transmettez-le à l’utilisateur en lieu sûr : il ne sera plus affiché.</p>
+    <p class="muted" data-i18n="admin.secretIntro">Transmettez-le à l’utilisateur en lieu sûr : il ne sera plus affiché.</p>
     <p id="secretValue" class="recovery-code"></p>
-    <button id="copySecretBtn" class="btn primary wide" type="button">Copier</button>
+    <button id="copySecretBtn" class="btn primary wide" type="button" data-i18n="admin.secretCopy">Copier</button>
   </dialog>
-  <script src="/admin.js" defer></script>
+  <script src="/admin.js" type="module"></script>
 </body>
 </html>

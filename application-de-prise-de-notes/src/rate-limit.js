@@ -6,6 +6,7 @@
  * sans tâche de nettoyage.
  */
 import { HttpError } from './auth.js';
+import { acceptLanguage, serverT } from './i18n.js';
 
 // Limitation simple des échecs d’authentification (par IP + nom d’utilisateur).
 const authFailures = new Map();
@@ -13,7 +14,7 @@ export function checkAuthRate(req, username) {
   const key = `${req.socket.remoteAddress || '?'}:${username.toLowerCase()}`;
   const entry = authFailures.get(key);
   if (entry && entry.count >= 20 && Date.now() - entry.firstAt < 15 * 60_000) {
-    throw new HttpError(429, 'Trop de tentatives. Réessayez dans quelques minutes.');
+    throw new HttpError(429, serverT(acceptLanguage(req), 'error.tooManyAttempts'));
   }
   return key;
 }

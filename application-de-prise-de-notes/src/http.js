@@ -4,6 +4,7 @@
  * Aucune logique métier ici.
  */
 import { HttpError } from './auth.js';
+import { acceptLanguage, serverT } from './i18n.js';
 import { cookieSecure } from './config.js';
 
 export function sendJson(res, status, data, headers = {}) {
@@ -22,12 +23,12 @@ export async function readJson(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 128 * 1024) throw new HttpError(413, 'Requête trop volumineuse.');
+    if (size > 128 * 1024) throw new HttpError(413, serverT(acceptLanguage(req), 'error.requestTooLarge'));
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { throw new HttpError(400, 'JSON invalide.'); }
+  catch { throw new HttpError(400, serverT(acceptLanguage(req), 'error.jsonInvalid')); }
 }
 
 export function parseCookies(req) {

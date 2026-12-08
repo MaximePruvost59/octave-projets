@@ -10,40 +10,41 @@
  */
 import { query } from './db.js';
 import { HttpError } from './auth.js';
+import { serverT } from './i18n.js';
 
-export function cleanNote(input, partial = false) {
+export function cleanNote(input, partial = false, language = 'fr') {
   const out = {};
   if (!partial || 'title' in input) {
-    if (typeof input.title !== 'string' || input.title.length > 200) throw new HttpError(400, 'Titre invalide (200 caractères maximum).');
+    if (typeof input.title !== 'string' || input.title.length > 200) throw new HttpError(400, serverT(language, 'error.titleInvalid'));
     out.title = input.title.trim();
   }
   if (!partial || 'body' in input) {
-    if (typeof input.body !== 'string' || input.body.length > 50000) throw new HttpError(400, 'Contenu invalide (50 000 caractères maximum).');
+    if (typeof input.body !== 'string' || input.body.length > 50000) throw new HttpError(400, serverT(language, 'error.bodyInvalid'));
     out.body = input.body;
   }
   if ('pinned' in input) {
-    if (typeof input.pinned !== 'boolean') throw new HttpError(400, 'Épinglage invalide.');
+    if (typeof input.pinned !== 'boolean') throw new HttpError(400, serverT(language, 'error.pinInvalid'));
     out.pinned = input.pinned;
   }
-  if ('tags' in input) out.tags = cleanTags(input.tags);
-  if (!partial && !out.title && !out.body.trim()) throw new HttpError(400, 'La note est vide.');
+  if ('tags' in input) out.tags = cleanTags(input.tags, language);
+  if (!partial && !out.title && !out.body.trim()) throw new HttpError(400, serverT(language, 'error.noteEmpty'));
   return out;
 }
 
 const MAX_TAGS_PER_NOTE = 10;
-export function normalizeTag(value) {
-  if (typeof value !== 'string') throw new HttpError(400, 'Étiquette invalide.');
+export function normalizeTag(value, language = 'fr') {
+  if (typeof value !== 'string') throw new HttpError(400, serverT(language, 'error.tagInvalid'));
   const tag = value.trim().replace(/\s+/g, ' ').toLowerCase();
   if (!tag || tag.length > 30 || !/^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(tag)) {
-    throw new HttpError(400, 'Étiquette invalide (30 caractères maximum, lettres, chiffres, espaces, tirets et underscores).');
+    throw new HttpError(400, serverT(language, 'error.tagInvalid'));
   }
   return tag;
 }
-function cleanTags(input) {
-  if (!Array.isArray(input)) throw new HttpError(400, 'Étiquettes invalides.');
-  const tags = [...new Set(input.map(normalizeTag))].sort();
+function cleanTags(input, language = 'fr') {
+  if (!Array.isArray(input)) throw new HttpError(400, serverT(language, 'error.tagsInvalid'));
+  const tags = [...new Set(input.map((t) => normalizeTag(t, language)))].sort();
   if (tags.length > MAX_TAGS_PER_NOTE) {
-    throw new HttpError(400, `${MAX_TAGS_PER_NOTE} étiquettes maximum par note.`);
+    throw new HttpError(400, serverT(language, 'error.tagsTooMany', { max: MAX_TAGS_PER_NOTE }));
   }
   return tags;
 }
@@ -77,7 +78,7 @@ export function matchesSearch(note, queryText) {
 }
 
 // Export des notes accessibles (hors corbeille, filtré par la route).
-export function buildExport(notes, format, exportedAt = new Date()) {
+export function buildExport(notes, format, exportedAt = new Date(), language = 'fr') {
   if (format === 'json') {
     return JSON.stringify({
       exportedAt: exportedAt.toISOString(),
@@ -88,13 +89,13 @@ export function buildExport(notes, format, exportedAt = new Date()) {
       })),
     }, null, 2) + '\n';
   }
-  const parts = [`# Mes notes — export du ${exportedAt.toISOString().slice(0, 10)}`, ''];
+  const parts = [`# ${serverT(language, 'export.title', { date: exportedAt.toISOString().slice(0, 10) })}`, ''];
   for (const n of notes) {
-    parts.push(`## ${n.title || 'Sans titre'}`, '');
+    parts.push(`## ${n.title || serverT(language, 'export.untitled')}`, '');
     const meta = [];
-    if (n.relation === 'shared') meta.push(`Partagée par ${n.ownerUsername}`);
-    if (n.tags?.length) meta.push(`Étiquettes : ${n.tags.join(', ')}`);
-    meta.push(`Modifiée le ${new Date(n.updatedAt).toISOString().slice(0, 10)}`);
+    if (n.relation === 'shared') meta.push(serverT(language, 'export.sharedBy', { username: n.ownerUsername }));
+    if (n.tags?.length) meta.push(serverT(language, 'export.tags', { tags: n.tags.join(', ') }));
+    meta.push(serverT(language, 'export.updated', { date: new Date(n.updatedAt).toISOString().slice(0, 10) }));
     parts.push(`_${meta.join(' · ')}_`, '', n.body, '', '---', '');
   }
   return parts.join('\n');
@@ -165,7 +166,7 @@ export function noteRow(row) {
   };
 }
 
-export async function getAccessibleNote(noteId, userId) {
+export async function getAccessibleNote(noteId, userId, language = 'fr') {
   const { rows } = await query(
     `SELECT n.*, u.username AS owner_username,
        CASE WHEN n.owner_id = $2 THEN 'owner' ELSE 'shared' END AS relation
@@ -174,7 +175,7 @@ export async function getAccessibleNote(noteId, userId) {
        SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.user_id = $2))`,
     [noteId, userId],
   );
-  if (!rows[0]) throw new HttpError(404, 'Note introuvable.');
+  if (!rows[0]) throw new HttpError(404, serverT(language, 'error.noteNotFound'));
   return rows[0];
 }
 

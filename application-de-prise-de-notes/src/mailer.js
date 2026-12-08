@@ -18,38 +18,80 @@ export function smtpConfigured(env = process.env) {
   return Boolean(env.SMTP_HOST && (env.MAIL_FROM || env.SMTP_USER));
 }
 
-export function buildResetEmail({ username, resetUrl }) {
-  const subject = 'Réinitialise ton mot de passe — Notave';
-  const preheader = 'Ton lien de réinitialisation est valable 30 minutes et ne peut être utilisé qu’une seule fois.';
+const RESET_EMAIL_STRINGS = {
+  fr: {
+    subject: 'Réinitialise ton mot de passe — Notave',
+    preheader: 'Ton lien de réinitialisation est valable 30 minutes et ne peut être utilisé qu’une seule fois.',
+    brand: 'OCTAVE NOTES',
+    greeting: (name) => (name ? `Bonjour ${name},` : 'Bonjour,'),
+    intro: 'Tu as demandé la réinitialisation du mot de passe de ton compte Notave. Clique sur le bouton ci-dessous pour en choisir un nouveau.',
+    title: 'Réinitialise ton<br>mot de passe',
+    button: 'Choisir un nouveau mot de passe',
+    choose: 'Choisis un nouveau mot de passe en ouvrant ce lien :',
+    expires: 'Ce lien expire dans 30 minutes et ne peut être utilisé qu’une seule fois.',
+    expiresHtml: 'Ce lien expire dans <strong style="color:#ffffff;">30 minutes</strong> et ne peut être utilisé qu’<strong style="color:#ffffff;">une seule fois</strong>.',
+    buttonFallback: 'Le bouton ne fonctionne pas ? Copie ce lien dans ton navigateur :',
+    ignore: 'Si tu n’es pas à l’origine de cette demande, ignore cet e-mail : ton mot de passe actuel reste inchangé.',
+    ignoreText: ['Si tu n’es pas à l’origine de cette demande, ignore cet e-mail :', 'ton mot de passe actuel reste inchangé.'],
+    signoff: 'À très vite,',
+    footer: 'Notave · E-mail automatique, merci de ne pas y répondre.',
+  },
+  en: {
+    subject: 'Reset your password — Notave',
+    preheader: 'Your reset link is valid for 30 minutes and can only be used once.',
+    brand: 'OCTAVE NOTES',
+    greeting: (name) => (name ? `Hello ${name},` : 'Hello,'),
+    intro: 'You asked to reset the password for your Notave account. Click the button below to choose a new one.',
+    title: 'Reset your<br>password',
+    button: 'Choose a new password',
+    choose: 'Choose a new password by opening this link:',
+    expires: 'This link expires in 30 minutes and can only be used once.',
+    expiresHtml: 'This link expires in <strong style="color:#ffffff;">30 minutes</strong> and can only be used <strong style="color:#ffffff;">once</strong>.',
+    buttonFallback: 'Button not working? Copy this link into your browser:',
+    ignore: 'If you didn’t request this, just ignore this email: your current password stays unchanged.',
+    ignoreText: ['If you didn’t request this, just ignore this email:', 'your current password stays unchanged.'],
+    signoff: 'See you soon,',
+    footer: 'Notave · Automated email, please do not reply.',
+  },
+};
+
+/**
+ * E-mail de reset, en français ou en anglais selon la langue du compte
+ * (défaut : français). Objet, préheader, corps texte et HTML sont
+ * traduits ; la mise en page reste identique dans les deux langues.
+ */
+export function buildResetEmail({ username, resetUrl, language = 'fr' }) {
+  const t = RESET_EMAIL_STRINGS[language === 'en' ? 'en' : 'fr'];
+  const subject = t.subject;
+  const preheader = t.preheader;
   const safeUsername = username ? escapeHtml(username) : '';
   const safeResetUrl = escapeHtml(resetUrl);
-  const greetingText = username ? `Bonjour ${username},` : 'Bonjour,';
-  const greetingHtml = username ? `Bonjour ${safeUsername},` : 'Bonjour,';
+  const greetingText = t.greeting(username || '');
+  const greetingHtml = t.greeting(safeUsername || '');
 
   const text = [
-    'OCTAVE NOTES',
+    t.brand,
     '',
     greetingText,
     '',
-    'Tu as demandé la réinitialisation du mot de passe de ton compte Notave.',
-    'Choisis un nouveau mot de passe en ouvrant ce lien :',
+    t.intro,
+    t.choose,
     '',
     resetUrl,
     '',
-    'Ce lien expire dans 30 minutes et ne peut être utilisé qu’une seule fois.',
+    t.expires,
     '',
-    'Si tu n’es pas à l’origine de cette demande, ignore cet e-mail :',
-    'ton mot de passe actuel reste inchangé.',
+    ...t.ignoreText,
     '',
-    'À très vite,',
+    t.signoff,
     'Octave',
     '',
     '—',
-    'Notave · E-mail automatique, merci de ne pas y répondre.',
+    t.footer,
   ].join('\n');
 
   const html = `<!DOCTYPE html>
-<html lang="fr" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<html lang="${language === 'en' ? 'en' : 'fr'}" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -80,30 +122,30 @@ export function buildResetEmail({ username, resetUrl }) {
         <tr>
           <td class="email-padding" style="padding:34px 40px 8px 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;">
             <p style="margin:0 0 10px 0;font-size:12px;line-height:16px;letter-spacing:3px;font-weight:700;color:#e8a7b4;text-transform:uppercase;">Notave</p>
-            <h1 class="email-title email-text" style="margin:0;font-size:32px;line-height:38px;letter-spacing:-.5px;font-weight:800;color:#f7f8ff;">Réinitialise ton<br>mot de passe</h1>
+            <h1 class="email-title email-text" style="margin:0;font-size:32px;line-height:38px;letter-spacing:-.5px;font-weight:800;color:#f7f8ff;">${t.title}</h1>
           </td>
         </tr>
         <tr>
           <td class="email-padding" style="padding:18px 40px 0 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:16px;line-height:25px;color:#eef0ff;">
             <p class="email-text" style="margin:0 0 14px 0;">${greetingHtml}</p>
-            <p class="email-text" style="margin:0;">Tu as demandé la réinitialisation du mot de passe de ton compte Notave. Clique sur le bouton ci-dessous pour en choisir un nouveau.</p>
+            <p class="email-text" style="margin:0;">${escapeHtml(t.intro)}</p>
           </td>
         </tr>
         <tr>
           <td align="center" class="email-padding" style="padding:28px 40px 6px 40px;">
             <!--[if mso]>
             <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${safeResetUrl}" style="width:280px;height:52px;v-text-anchor:middle;" arcsize="50%" fillcolor="#7a1f2b" strokecolor="#a62b3f">
-              <v:textbox inset="0,0,0,0"><center style="font-family:Arial,sans-serif;font-size:16px;font-weight:bold;color:#ffffff;">Choisir un nouveau mot de passe</center></v:textbox>
+              <v:textbox inset="0,0,0,0"><center style="font-family:Arial,sans-serif;font-size:16px;font-weight:bold;color:#ffffff;">${escapeHtml(t.button)}</center></v:textbox>
             </v:roundrect>
             <![endif]-->
             <!--[if !mso]><!-->
-            <a href="${safeResetUrl}" target="_blank" style="display:inline-block;padding:15px 30px;border-radius:999px;background-color:#7a1f2b;background-image:linear-gradient(135deg,#a62b3f,#7a1f2b);border:1px solid rgba(255,255,255,.35);font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:16px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;">Choisir un nouveau mot de passe</a>
+            <a href="${safeResetUrl}" target="_blank" style="display:inline-block;padding:15px 30px;border-radius:999px;background-color:#7a1f2b;background-image:linear-gradient(135deg,#a62b3f,#7a1f2b);border:1px solid rgba(255,255,255,.35);font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:16px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;">${escapeHtml(t.button)}</a>
             <!--<![endif]-->
           </td>
         </tr>
         <tr>
           <td align="center" class="email-padding" style="padding:12px 40px 0 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:13px;line-height:19px;color:#c6cbe0;">
-            <p class="email-muted" style="margin:0;">Ce lien expire dans <strong style="color:#ffffff;">30 minutes</strong> et ne peut être utilisé qu’<strong style="color:#ffffff;">une seule fois</strong>.</p>
+            <p class="email-muted" style="margin:0;">${t.expiresHtml}</p>
           </td>
         </tr>
         <tr>
@@ -111,7 +153,7 @@ export function buildResetEmail({ username, resetUrl }) {
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#12172a" style="width:100%;background-color:rgba(10,14,28,.45);border:1px solid rgba(255,255,255,.20);border-radius:16px;">
               <tr>
                 <td style="padding:16px 18px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:13px;line-height:20px;color:#c6cbe0;">
-                  <p class="email-muted" style="margin:0 0 6px 0;">Le bouton ne fonctionne pas ? Copie ce lien dans ton navigateur :</p>
+                  <p class="email-muted" style="margin:0 0 6px 0;">${escapeHtml(t.buttonFallback)}</p>
                   <a href="${safeResetUrl}" target="_blank" style="color:#f0b7c1;text-decoration:underline;word-break:break-all;">${safeResetUrl}</a>
                 </td>
               </tr>
@@ -120,8 +162,8 @@ export function buildResetEmail({ username, resetUrl }) {
         </tr>
         <tr>
           <td class="email-padding" style="padding:24px 40px 0 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:14px;line-height:22px;color:#c6cbe0;">
-            <p class="email-muted" style="margin:0;">Si tu n’es pas à l’origine de cette demande, ignore cet e-mail : ton mot de passe actuel reste inchangé.</p>
-            <p class="email-text" style="margin:20px 0 0 0;color:#eef0ff;">À très vite,<br><strong>Octave</strong> 🎩</p>
+            <p class="email-muted" style="margin:0;">${escapeHtml(t.ignore)}</p>
+            <p class="email-text" style="margin:20px 0 0 0;color:#eef0ff;">${escapeHtml(t.signoff)}<br><strong>Octave</strong> 🎩</p>
           </td>
         </tr>
         <tr>
@@ -129,7 +171,7 @@ export function buildResetEmail({ username, resetUrl }) {
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-top:1px solid rgba(255,255,255,.18);">
               <tr>
                 <td align="center" style="padding-top:18px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:12px;line-height:18px;color:#9aa1bd;">
-                  <p class="email-muted" style="margin:0;">Notave · E-mail automatique, merci de ne pas y répondre.</p>
+                  <p class="email-muted" style="margin:0;">${escapeHtml(t.footer)}</p>
                 </td>
               </tr>
             </table>
@@ -172,9 +214,9 @@ function getTransporter(env) {
  * Lève en cas d’erreur SMTP : l’appelant décide quoi en faire sans
  * révéler d’information à l’utilisateur.
  */
-export async function sendPasswordResetEmail({ to, username, resetUrl }, env = process.env) {
+export async function sendPasswordResetEmail({ to, username, resetUrl, language = 'fr' }, env = process.env) {
   if (!smtpConfigured(env)) return false;
-  const { subject, text, html } = buildResetEmail({ username, resetUrl });
+  const { subject, text, html } = buildResetEmail({ username, resetUrl, language });
   const from = env.MAIL_FROM || env.SMTP_USER || 'notes@localhost';
   if (env.MAIL_CAPTURE_FILE) {
     await appendFile(env.MAIL_CAPTURE_FILE, `${JSON.stringify({ to, from, subject, text, html })}\n`, 'utf8');

@@ -8,6 +8,7 @@ import { pool, query } from '../db.js';
 import { HttpError, cleanUsername } from '../auth.js';
 import { readJson, sendJson } from '../http.js';
 import { publicUser } from '../sessions.js';
+import { serverT, userLanguage } from '../i18n.js';
 import {
   NOTE_SELECT, cleanNote, normalizeTag, replaceNoteTags,
   purgeExpiredTrash, noteRow, getAccessibleNote,
@@ -55,7 +56,7 @@ if (req.method === 'GET' && pathname === '/api/notes') {
   await purgeExpiredTrash();
   const q = (url.searchParams.get('q') || '').trim();
   const tagParam = (url.searchParams.get('tag') || '').trim();
-  const tag = tagParam ? normalizeTag(tagParam) : '';
+  const tag = tagParam ? normalizeTag(tagParam, userLanguage(user)) : '';
   const { rows } = await query(
     `${NOTE_SELECT}
      WHERE n.deleted_at IS NULL
@@ -76,7 +77,7 @@ if (req.method === 'GET' && pathname === '/api/notes') {
 
 if (req.method === 'GET' && pathname === '/api/notes/export') {
   const format = (url.searchParams.get('format') || 'md').toLowerCase();
-  if (format !== 'md' && format !== 'json') throw new HttpError(400, 'Format d’export invalide (md ou json).');
+  if (format !== 'md' && format !== 'json') throw new HttpError(400, serverT(userLanguage(user), 'error.exportFormatInvalid'));
   await purgeExpiredTrash();
   const { rows } = await query(
     `${NOTE_SELECT}
@@ -85,7 +86,7 @@ if (req.method === 'GET' && pathname === '/api/notes/export') {
      ORDER BY (n.owner_id = $1) DESC, n.pinned DESC, n.updated_at DESC`,
     [user.id],
   );
-  const body = buildExport(rows.map(noteRow), format);
+  const body = buildExport(rows.map(noteRow), format, new Date(), userLanguage(user));
   const day = new Date().toISOString().slice(0, 10);
   res.writeHead(200, {
     'Content-Type': format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8',
@@ -98,7 +99,7 @@ if (req.method === 'GET' && pathname === '/api/notes/export') {
 
 const versionsMatch = pathname.match(/^\/api\/notes\/(\d+)\/versions$/);
 if (versionsMatch && req.method === 'GET') {
-  const note = await getAccessibleNote(versionsMatch[1], user.id);
+  const note = await getAccessibleNote(versionsMatch[1], user.id, userLanguage(user));
   const { rows } = await query(
     `SELECT * FROM note_versions WHERE note_id = $1
      ORDER BY created_at DESC, id DESC LIMIT 20`,
@@ -109,12 +110,12 @@ if (versionsMatch && req.method === 'GET') {
 
 const restoreVersionMatch = pathname.match(/^\/api\/notes\/(\d+)\/versions\/(\d+)\/restore$/);
 if (restoreVersionMatch && req.method === 'POST') {
-  const note = await getAccessibleNote(restoreVersionMatch[1], user.id);
+  const note = await getAccessibleNote(restoreVersionMatch[1], user.id, userLanguage(user));
   const { rows } = await query(
     'SELECT * FROM note_versions WHERE id = $1 AND note_id = $2',
     [restoreVersionMatch[2], note.id],
   );
-  if (!rows[0]) throw new HttpError(404, 'Version introuvable.');
+  if (!rows[0]) throw new HttpError(404, serverT(userLanguage(user), 'error.versionNotFound'));
   const version = versionRow(rows[0]);
   const client = await pool.connect();
   try {
@@ -147,7 +148,7 @@ if (req.method === 'GET' && pathname === '/api/trash') {
 }
 
 if (req.method === 'POST' && pathname === '/api/notes') {
-  const input = cleanNote(await readJson(req));
+  const input = cleanNote(await readJson(req), false, userLanguage(user));
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -172,7 +173,7 @@ if (restoreMatch && req.method === 'POST') {
      WHERE id = $1 AND owner_id = $2 AND deleted_at IS NOT NULL RETURNING id`,
     [restoreMatch[1], user.id],
   );
-  if (!rows[0]) throw new HttpError(404, 'Note introuvable dans la corbeille.');
+  if (!rows[0]) throw new HttpError(404, serverT(userLanguage(user), 'error.trashNoteNotFound'));
   const full = await query(`${NOTE_SELECT} WHERE n.id = $2`, [user.id, rows[0].id]);
   return sendJson(res, 200, { note: noteRow(full.rows[0]) });
 }
@@ -183,19 +184,19 @@ if (permanentMatch && req.method === 'DELETE') {
     `DELETE FROM notes WHERE id = $1 AND owner_id = $2 AND deleted_at IS NOT NULL RETURNING id`,
     [permanentMatch[1], user.id],
   );
-  if (!rows[0]) throw new HttpError(404, 'Note introuvable dans la corbeille.');
+  if (!rows[0]) throw new HttpError(404, serverT(userLanguage(user), 'error.trashNoteNotFound'));
   return sendJson(res, 200, { ok: true });
 }
 
 const noteMatch = pathname.match(/^\/api\/notes\/(\d+)$/);
 if (noteMatch && req.method === 'PATCH') {
-  const note = await getAccessibleNote(noteMatch[1], user.id);
-  const input = cleanNote(await readJson(req), true);
-  if ('pinned' in input && note.relation !== 'owner') throw new HttpError(403, 'Seul le propriétaire peut épingler cette note.');
+  const note = await getAccessibleNote(noteMatch[1], user.id, userLanguage(user));
+  const input = cleanNote(await readJson(req), true, userLanguage(user));
+  if ('pinned' in input && note.relation !== 'owner') throw new HttpError(403, serverT(userLanguage(user), 'error.onlyOwnerPin'));
   const title = 'title' in input ? input.title : note.title;
   const body = 'body' in input ? input.body : note.body;
   const pinned = 'pinned' in input ? input.pinned : note.pinned;
-  if (!title && !body.trim()) throw new HttpError(400, 'La note est vide.');
+  if (!title && !body.trim()) throw new HttpError(400, serverT(userLanguage(user), 'error.noteEmpty'));
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -225,8 +226,8 @@ if (noteMatch && req.method === 'PATCH') {
 }
 
 if (noteMatch && req.method === 'DELETE') {
-  const note = await getAccessibleNote(noteMatch[1], user.id);
-  if (note.relation !== 'owner') throw new HttpError(403, 'Seul le propriétaire peut supprimer cette note.');
+  const note = await getAccessibleNote(noteMatch[1], user.id, userLanguage(user));
+  if (note.relation !== 'owner') throw new HttpError(403, serverT(userLanguage(user), 'error.onlyOwnerDelete'));
   await query(
     'UPDATE notes SET deleted_at = now() WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL',
     [note.id, user.id],
@@ -236,35 +237,35 @@ if (noteMatch && req.method === 'DELETE') {
 
 const shareMatch = pathname.match(/^\/api\/notes\/(\d+)\/shares$/);
 if (shareMatch && req.method === 'POST') {
-  const note = await getAccessibleNote(shareMatch[1], user.id);
-  if (note.relation !== 'owner') throw new HttpError(403, 'Seul le propriétaire peut partager cette note.');
+  const note = await getAccessibleNote(shareMatch[1], user.id, userLanguage(user));
+  if (note.relation !== 'owner') throw new HttpError(403, serverT(userLanguage(user), 'error.onlyOwnerShare'));
   const input = await readJson(req);
-  const username = cleanUsername(input.username);
+  const username = cleanUsername(input.username, userLanguage(user));
   const { rows } = await query(
     'SELECT id, username FROM users WHERE username_normalized = $1 AND disabled_at IS NULL',
     [username.toLowerCase()],
   );
-  if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable.');
-  if (Number(rows[0].id) === Number(user.id)) throw new HttpError(400, 'Vous êtes déjà propriétaire de cette note.');
+  if (!rows[0]) throw new HttpError(404, serverT(userLanguage(user), 'error.userNotFound'));
+  if (Number(rows[0].id) === Number(user.id)) throw new HttpError(400, serverT(userLanguage(user), 'error.alreadyOwner'));
   await query('INSERT INTO note_shares(note_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [note.id, rows[0].id]);
   return sendJson(res, 201, { user: { id: Number(rows[0].id), username: rows[0].username } });
 }
 
 const leaveMatch = pathname.match(/^\/api\/notes\/(\d+)\/shares\/me$/);
 if (leaveMatch && req.method === 'DELETE') {
-  const note = await getAccessibleNote(leaveMatch[1], user.id);
-  if (note.relation === 'owner') throw new HttpError(400, 'Le propriétaire ne peut pas quitter son propre partage.');
+  const note = await getAccessibleNote(leaveMatch[1], user.id, userLanguage(user));
+  if (note.relation === 'owner') throw new HttpError(400, serverT(userLanguage(user), 'error.ownerCannotLeave'));
   await query('DELETE FROM note_shares WHERE note_id = $1 AND user_id = $2', [note.id, user.id]);
   return sendJson(res, 200, { ok: true });
 }
 
 const unshareMatch = pathname.match(/^\/api\/notes\/(\d+)\/shares\/(\d+)$/);
 if (unshareMatch && req.method === 'DELETE') {
-  const note = await getAccessibleNote(unshareMatch[1], user.id);
-  if (note.relation !== 'owner') throw new HttpError(403, 'Seul le propriétaire peut retirer un destinataire.');
+  const note = await getAccessibleNote(unshareMatch[1], user.id, userLanguage(user));
+  if (note.relation !== 'owner') throw new HttpError(403, serverT(userLanguage(user), 'error.onlyOwnerUnshare'));
   await query('DELETE FROM note_shares WHERE note_id = $1 AND user_id = $2', [note.id, unshareMatch[2]]);
   return sendJson(res, 200, { ok: true });
 }
 
-throw new HttpError(404, 'Route introuvable.');
+throw new HttpError(404, serverT(userLanguage(user), 'error.routeNotFound'));
 }

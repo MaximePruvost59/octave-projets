@@ -112,3 +112,9 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 #authIntro { text-align: center; }
 .eyebrow { color: #e8a7b4; font-weight: 750; }
 @media (max-width: 640px) { .fedora-logo.small { width: 58px; } .brand-lockup { gap: 10px; } }
+
+.lang-picker { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; }
+.lang-picker select { width: auto; padding: 9px 12px; border-radius: 999px; font-weight: 700; cursor: pointer; }
+.auth-lang { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.auth-lang label { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
