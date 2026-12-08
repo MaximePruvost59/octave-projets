@@ -5,6 +5,16 @@
  */
 export const port = Number(process.env.PORT || 3000);
 
+// Hôte d’écoute. Par défaut (undefined), Node écoute sur toutes les
+// adresses (IPv6 « :: », donc aussi IPv4). Certains hébergeurs imposent
+// l’adresse à écouter : alwaysdata fournit par exemple l’IP du site
+// (IPv6) dans la variable IP — HOST est accepté en alias, prioritaire.
+export function resolveHost(env = process.env) {
+  return env.HOST || env.IP || undefined;
+}
+
+export const host = resolveHost();
+
 // À passer à « true » derrière HTTPS : le cookie de session devient Secure.
 export const cookieSecure = process.env.COOKIE_SECURE === 'true';
 

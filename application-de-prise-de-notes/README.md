@@ -108,6 +108,7 @@ L’application écoute sur `http://localhost:3000` (variable `PORT`).
 | `DATABASE_URL` | URL PostgreSQL complète (`postgres://user:pass@host:5432/db`) | — |
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | Alternative à `DATABASE_URL` | `localhost`, `5432`, `notes`, `notes`, — |
 | `PORT` | Port HTTP du serveur | `3000` |
+| `HOST` / `IP` | Hôte d’écoute (alwaysdata fournit `IP`, adresse IPv6 du site ; vide = toutes les adresses) | — |
 | `COOKIE_SECURE` | `true` pour n’envoyer le cookie de session qu’en HTTPS | `false` |
 | `SESSION_DAYS` | Durée de vie des sessions en jours | `30` |
 | `ADMIN_USERNAME` | Nom du compte administrateur commun créé par `npm run seed:admin` | — |
@@ -122,6 +123,11 @@ L’application écoute sur `http://localhost:3000` (variable `PORT`).
 Ne commitez jamais de vrai secret : `.env` est ignoré par Git, seul `.env.example` est versionné.
 
 ## Déploiement externe
+
+Guide détaillé pour l’offre gratuite alwaysdata :
+[`docs/deploy-alwaysdata.md`](docs/deploy-alwaysdata.md) (compte gratuit,
+base PostgreSQL, site Node.js, variables d’environnement, migrations,
+seed admin, vérifications).
 
 1. Créez une base PostgreSQL chez votre hébergeur (base managée ou serveur dédié).
 2. Déployez ce dossier comme service Node.js (ou via le `Dockerfile` fourni) avec la commande de démarrage `npm run migrate && npm start`.

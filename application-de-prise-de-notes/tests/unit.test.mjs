@@ -118,8 +118,17 @@ test('e-mail de reset : salutation sans username', () => {
   assert.match(mail.html, />Bonjour,</);
 });
 
+import { resolveHost } from '../src/config.js';
 import { foldText, matchesSearch, normalizeTag, cleanNote, buildExport } from '../src/notes.js';
 import { renderMarkdown } from '../public/markdown.js';
+
+test('resolveHost : HOST prioritaire, puis IP (alwaysdata), sinon écoute sur toutes les adresses', () => {
+  assert.equal(resolveHost({}), undefined);
+  assert.equal(resolveHost({ HOST: '' }), undefined);
+  assert.equal(resolveHost({ IP: '2001:db8::1' }), '2001:db8::1');
+  assert.equal(resolveHost({ HOST: '127.0.0.1', IP: '2001:db8::1' }), '127.0.0.1');
+  assert.equal(resolveHost({ HOST: '::' }), '::');
+});
 
 test('foldText : accents, casse et ligatures', () => {
   assert.equal(foldText('Idées d’Été'), "idees d'ete");

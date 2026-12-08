@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool, query } from './db.js';
 import { HttpError } from './auth.js';
-import { port } from './config.js';
+import { port, host } from './config.js';
 import { sendJson } from './http.js';
 import { requireUser } from './sessions.js';
 import { purgeExpiredTrash } from './notes.js';
@@ -79,8 +79,11 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(port, () => {
-  console.log(`Notave sur http://localhost:${port}`);
+server.listen(port, host, () => {
+  // host undefined = écoute sur toutes les adresses (« :: ») ; un hôte
+  // IPv6 s’affiche entre crochets dans l’URL.
+  const shownHost = host ? (host.includes(':') ? `[${host}]` : host) : 'localhost';
+  console.log(`Notave sur http://${shownHost}:${port}`);
   // Purge de la corbeille au démarrage, puis à la lecture des listes.
   purgeExpiredTrash().catch((error) => console.error('Purge de la corbeille impossible :', error.message || error));
 });
