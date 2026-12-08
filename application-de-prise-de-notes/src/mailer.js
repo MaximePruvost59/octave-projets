@@ -22,7 +22,7 @@ const RESET_EMAIL_STRINGS = {
   fr: {
     subject: 'Réinitialise ton mot de passe — Notave',
     preheader: 'Ton lien de réinitialisation est valable 30 minutes et ne peut être utilisé qu’une seule fois.',
-    brand: 'OCTAVE NOTES',
+    brand: 'NOTAVE',
     greeting: (name) => (name ? `Bonjour ${name},` : 'Bonjour,'),
     intro: 'Tu as demandé la réinitialisation du mot de passe de ton compte Notave. Clique sur le bouton ci-dessous pour en choisir un nouveau.',
     title: 'Réinitialise ton<br>mot de passe',
@@ -39,7 +39,7 @@ const RESET_EMAIL_STRINGS = {
   en: {
     subject: 'Reset your password — Notave',
     preheader: 'Your reset link is valid for 30 minutes and can only be used once.',
-    brand: 'OCTAVE NOTES',
+    brand: 'NOTAVE',
     greeting: (name) => (name ? `Hello ${name},` : 'Hello,'),
     intro: 'You asked to reset the password for your Notave account. Click the button below to choose a new one.',
     title: 'Reset your<br>password',

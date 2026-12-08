@@ -28,6 +28,15 @@ export function storedLanguage() {
   }
 }
 
+/** Vrai si l’utilisateur a explicitement choisi une langue (elle est stockée). */
+export function hasStoredLanguage() {
+  try {
+    return localStorage.getItem(STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function storeLanguage(lang) {
   try { localStorage.setItem(STORAGE_KEY, normalizeLanguage(lang) || DEFAULT_LANGUAGE); } catch { /* stockage indisponible */ }
 }
@@ -90,6 +99,7 @@ export const STRINGS = {
     'notes.mineEmpty': 'Aucune note pour le moment.',
     'notes.sharedEmpty': 'Aucune note partagée avec vous.',
     'notes.allTags': 'Toutes les étiquettes',
+    'notes.filterByTag': 'Filtrer par étiquette',
     'notes.untitled': 'Sans titre',
     'notes.sharedBy': 'Partagée par {username}',
     'notes.sharedWith': 'Partagée avec {users}',
@@ -107,6 +117,7 @@ export const STRINGS = {
     'editor.bodyPlaceholder': 'Écrivez votre note… (Markdown léger accepté : **gras**, # titre, - [ ] tâche)',
     'editor.previewShow': 'Aperçu Markdown',
     'editor.previewHide': 'Masquer l’aperçu',
+    'editor.previewLabel': 'Aperçu Markdown',
     'editor.previewEmpty': 'Rien à prévisualiser.',
     'editor.history': 'Historique des versions',
     'editor.historyBy': '{date} · par {username} · {title}',
@@ -163,6 +174,7 @@ export const STRINGS = {
     'account.exportJson': 'Exporter (.json)',
     'account.close': 'Fermer',
     'admin.title': 'Administration — Notave',
+    'admin.description': 'Administration de Notave : utilisateurs, rôles et comptes.',
     'admin.heading': 'Administration',
     'admin.myNotes': 'Mes notes',
     'admin.loginTitle': 'Connexion admin',
@@ -257,6 +269,7 @@ export const STRINGS = {
     'notes.mineEmpty': 'No notes yet.',
     'notes.sharedEmpty': 'No notes shared with you.',
     'notes.allTags': 'All tags',
+    'notes.filterByTag': 'Filter by tag',
     'notes.untitled': 'Untitled',
     'notes.sharedBy': 'Shared by {username}',
     'notes.sharedWith': 'Shared with {users}',
@@ -274,6 +287,7 @@ export const STRINGS = {
     'editor.bodyPlaceholder': 'Write your note… (light Markdown accepted: **bold**, # heading, - [ ] task)',
     'editor.previewShow': 'Markdown preview',
     'editor.previewHide': 'Hide preview',
+    'editor.previewLabel': 'Markdown preview',
     'editor.previewEmpty': 'Nothing to preview.',
     'editor.history': 'Version history',
     'editor.historyBy': '{date} · by {username} · {title}',
@@ -330,6 +344,7 @@ export const STRINGS = {
     'account.exportJson': 'Export (.json)',
     'account.close': 'Close',
     'admin.title': 'Administration — Notave',
+    'admin.description': 'Notave administration: users, roles and accounts.',
     'admin.heading': 'Administration',
     'admin.myNotes': 'My notes',
     'admin.loginTitle': 'Admin sign-in',
@@ -401,6 +416,9 @@ export function t(key, vars = {}) {
  */
 export function applyStaticI18n(root = document) {
   document.documentElement.lang = current;
+  for (const el of root.querySelectorAll('[data-i18n-content]')) {
+    el.setAttribute('content', t(el.dataset.i18nContent));
+  }
   for (const el of root.querySelectorAll('[data-i18n]')) {
     el.textContent = t(el.dataset.i18n);
   }

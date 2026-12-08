@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" data-i18n-content="admin.description" content="Administration de Notave : utilisateurs, rôles et comptes.">
   <title data-i18n="admin.title">Administration — Notave</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -18,14 +19,14 @@
         </svg><div><p class="eyebrow">Notave</p><h1 data-i18n="admin.heading">Administration</h1></div></div>
       <div id="sessionBox" class="session hidden">
         <span id="currentUser"></span>
-        <label class="lang-picker"><span class="visually-hidden" data-i18n="app.language">Langue</span><select id="languageSelect" aria-label="Langue"><option value="fr">Français</option><option value="en">English</option></select></label>
+        <label class="lang-picker"><span class="visually-hidden" data-i18n="app.language">Langue</span><select id="languageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label>
         <a class="btn ghost" href="/" data-i18n="admin.myNotes">Mes notes</a>
         <button id="logoutBtn" class="btn ghost" type="button" data-i18n="app.logout">Déconnexion</button>
       </div>
     </header>
 
     <section id="loginView" class="auth glass hidden">
-      <div class="lang-picker auth-lang"><label><span data-i18n="app.language">Langue</span><select id="authLanguageSelect" aria-label="Langue"><option value="fr">Français</option><option value="en">English</option></select></label></div>
+      <div class="lang-picker auth-lang"><label><span data-i18n="app.language">Langue</span><select id="authLanguageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label></div>
       <div class="auth-brand compact"><svg class="fedora-logo" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
           <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
           <path d="M33 52 C35 31 42 16 60 16 C78 16 85 31 87 52 C74 58 46 58 33 52 Z" fill="#211522" stroke="rgba(255,255,255,.28)"/>
@@ -71,7 +72,7 @@
   <dialog id="secretDialog" class="glass-dialog">
     <div class="dialog-head">
       <h2 id="secretTitle" data-i18n="admin.secretTitle">Secret généré</h2>
-      <button id="closeSecret" class="icon-btn" type="button" aria-label="Fermer">×</button>
+      <button id="closeSecret" class="icon-btn" type="button" aria-label="Fermer" data-i18n-aria-label="editor.close">×</button>
     </div>
     <p class="muted" data-i18n="admin.secretIntro">Transmettez-le à l’utilisateur en lieu sûr : il ne sera plus affiché.</p>
     <p id="secretValue" class="recovery-code"></p>

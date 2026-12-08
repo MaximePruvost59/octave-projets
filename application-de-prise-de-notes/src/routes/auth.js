@@ -134,7 +134,7 @@ export async function handleAuth(req, res, pathname) {
         });
       } catch (error) {
         // Ne rien révéler à l’utilisateur ; le code de récupération reste le repli.
-        console.error('Échec d’envoi de l’e-mail de réinitialisation :', error.message || error);
+        console.error('Failed to send the password reset email:', error.message || error);
       }
     }
     return neutral(lang);

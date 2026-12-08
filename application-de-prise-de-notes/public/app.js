@@ -9,7 +9,7 @@
  */
 import { renderMarkdown } from '/markdown.js';
 import {
-  applyStaticI18n, getLanguage, localeFor, normalizeLanguage, setLanguage as setI18nLanguage,
+  applyStaticI18n, getLanguage, hasStoredLanguage, localeFor, normalizeLanguage, setLanguage as setI18nLanguage,
   storeLanguage, storedLanguage, t,
 } from '/i18n.js';
 
@@ -28,7 +28,17 @@ async function applyLanguage(lang, { save = true } = {}) {
   refreshEditorControls();
   renderEditingTags();
   renderSharedWith();
-  renderTagFilters();
+  // Re-rendu synchrone des listes à partir des données déjà chargées,
+  // avant tout aller-retour réseau : avant, les cartes n’étaient
+  // re-rendues qu’après le POST de la langue puis le GET des notes,
+  // donc le badge « Privée » restait en français plusieurs secondes
+  // en mode anglais (site à froid, requêtes lentes).
+  renderNotes();
+  if (trashOpen) renderTrash();
+  if (editing) renderVersions();
+  setSaveStatus(editorDirty ? t('editor.unsaved') : (editing ? t('editor.saved') : ''));
+  $('editorError').textContent = '';
+  $('shareResults').replaceChildren();
   if (previewOpen) {
     $('previewBtn').textContent = t('editor.previewHide');
     renderPreview();
@@ -39,6 +49,7 @@ async function applyLanguage(lang, { save = true } = {}) {
   }
   if (currentUser) await loadNotes().catch(() => {});
   if (trashOpen) await loadTrash().catch(() => {});
+  if (editing) await loadVersions().catch(() => {});
 }
 
 function bindLanguageSelect(id) {
@@ -51,6 +62,8 @@ setI18nLanguage(storedLanguage());
 const $ = (id) => document.getElementById(id);
 let mode = 'login';
 let notes = { mine: [], shared: [] };
+let trashNotes = [];
+let currentVersions = [];
 let editing = null;
 let editingTags = [];
 let activeTag = '';
@@ -75,7 +88,14 @@ async function api(path, options = {}) {
 let currentUser = null;
 function showApp(user) {
   currentUser = user;
-  if (user.language) applyLanguage(user.language, { save: false }).catch(() => {});
+  // Un choix explicite fait sur l’écran de connexion prime sur la
+  // langue stockée du compte : sinon le choix fait avant connexion
+  // serait perdu, et il est ensuite persisté sur le compte.
+  if (hasStoredLanguage()) {
+    applyLanguage(storedLanguage(), { save: storedLanguage() !== user.language }).catch(() => {});
+  } else if (user.language) {
+    applyLanguage(user.language, { save: false }).catch(() => {});
+  }
   $('authView').classList.add('hidden');
   $('recoveryView').classList.add('hidden');
   $('appView').classList.remove('hidden');
@@ -148,6 +168,15 @@ function renderTagFilters() {
   box.classList.toggle('hidden', allTags.length === 0);
 }
 
+/** Re-rend les listes de notes à partir des données déjà chargées (synchrone). */
+function renderNotes() {
+  renderTagFilters();
+  $('mine').replaceChildren(...notes.mine.map(noteCard));
+  $('shared').replaceChildren(...notes.shared.map(noteCard));
+  $('mineEmpty').classList.toggle('hidden', notes.mine.length > 0);
+  $('sharedEmpty').classList.toggle('hidden', notes.shared.length > 0);
+}
+
 async function loadNotes() {
   const params = new URLSearchParams();
   const q = $('search').value.trim();
@@ -160,11 +189,7 @@ async function loadNotes() {
   notes = data;
   allTags = tagData.tags;
   if (activeTag && !allTags.includes(activeTag)) activeTag = '';
-  renderTagFilters();
-  $('mine').replaceChildren(...notes.mine.map(noteCard));
-  $('shared').replaceChildren(...notes.shared.map(noteCard));
-  $('mineEmpty').classList.toggle('hidden', notes.mine.length > 0);
-  $('sharedEmpty').classList.toggle('hidden', notes.shared.length > 0);
+  renderNotes();
   if (trashOpen) await loadTrash();
 }
 
@@ -172,7 +197,7 @@ function trashCard(note) {
   const article = document.createElement('article');
   article.className = 'note glass';
   const title = document.createElement('h3');
-  title.textContent = note.title || 'Sans titre';
+  title.textContent = note.title || t('notes.untitled');
   const body = document.createElement('p');
   body.textContent = note.body;
   const meta = document.createElement('small');
@@ -200,10 +225,16 @@ function trashCard(note) {
   return article;
 }
 
+/** Re-rend la corbeille à partir des données déjà chargées (synchrone). */
+function renderTrash() {
+  $('trash').replaceChildren(...trashNotes.map(trashCard));
+  $('trashEmpty').classList.toggle('hidden', trashNotes.length > 0);
+}
+
 async function loadTrash() {
   const { notes: trashed } = await api('/api/trash');
-  $('trash').replaceChildren(...trashed.map(trashCard));
-  $('trashEmpty').classList.toggle('hidden', trashed.length > 0);
+  trashNotes = trashed;
+  renderTrash();
 }
 
 function renderSharedWith() {
@@ -353,13 +384,13 @@ $('notePreview').addEventListener('change', (event) => {
 
 // Historique : 20 dernières versions, restauration réversible
 // (l’état courant est versionné avant restauration, côté serveur).
-async function loadVersions() {
+/** Re-rend l’historique à partir des versions déjà chargées (synchrone). */
+function renderVersions() {
   const box = $('historyBox');
   const list = $('versionList');
   if (!editing) { box.classList.add('hidden'); return; }
-  const { versions } = await api(`/api/notes/${editing.id}/versions`).catch(() => ({ versions: [] }));
-  box.classList.toggle('hidden', versions.length === 0);
-  list.replaceChildren(...versions.map((version) => {
+  box.classList.toggle('hidden', currentVersions.length === 0);
+  list.replaceChildren(...currentVersions.map((version) => {
     const row = document.createElement('div');
     row.className = 'version-row';
     const label = document.createElement('span');
@@ -385,6 +416,14 @@ async function loadVersions() {
     row.append(label, btn);
     return row;
   }));
+}
+
+async function loadVersions() {
+  const box = $('historyBox');
+  if (!editing) { box.classList.add('hidden'); return; }
+  const { versions } = await api(`/api/notes/${editing.id}/versions`).catch(() => ({ versions: [] }));
+  currentVersions = versions;
+  renderVersions();
 }
 
 function refreshEditorControls() {

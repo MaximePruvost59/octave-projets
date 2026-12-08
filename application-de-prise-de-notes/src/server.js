@@ -85,9 +85,9 @@ server.listen(port, host, () => {
   // host undefined = écoute sur toutes les adresses (« :: ») ; un hôte
   // IPv6 s’affiche entre crochets dans l’URL.
   const shownHost = host ? (host.includes(':') ? `[${host}]` : host) : 'localhost';
-  console.log(`Notave sur http://${shownHost}:${port}`);
+  console.log(`Notave on http://${shownHost}:${port}`);
   // Purge de la corbeille au démarrage, puis à la lecture des listes.
-  purgeExpiredTrash().catch((error) => console.error('Purge de la corbeille impossible :', error.message || error));
+  purgeExpiredTrash().catch((error) => console.error('Trash purge failed:', error.message || error));
 });
 
 // Arrêt propre : on laisse les requêtes en cours finir, puis on

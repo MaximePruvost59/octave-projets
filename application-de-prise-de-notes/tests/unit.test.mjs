@@ -114,7 +114,7 @@ test('e-mail de reset : échappement HTML du username et de l’URL', () => {
 
 test('e-mail de reset : salutation sans username', () => {
   const mail = buildResetEmail({ username: '', resetUrl: 'https://notes.exemple.fr/reset-password?token=abc' });
-  assert.match(mail.text, /^OCTAVE NOTES\n\nBonjour,/);
+  assert.match(mail.text, /^NOTAVE\n\nBonjour,/);
   assert.match(mail.html, />Bonjour,</);
 });
 
@@ -340,7 +340,7 @@ test('i18n front : toutes les clés utilisées dans le HTML existent', () => {
   const root = path.dirname(fileURLToPath(import.meta.url));
   for (const file of ['../public/index.html', '../public/admin.html']) {
     const html = readFileSync(path.join(root, file), 'utf8');
-    for (const attr of ['data-i18n', 'data-i18n-placeholder', 'data-i18n-title', 'data-i18n-aria-label', 'data-i18n-html']) {
+    for (const attr of ['data-i18n', 'data-i18n-placeholder', 'data-i18n-title', 'data-i18n-aria-label', 'data-i18n-html', 'data-i18n-content']) {
       for (const match of html.matchAll(new RegExp(`${attr}="([^"]+)"`, 'g'))) {
         const key = match[1];
         assert.ok(key in FRONT_STRINGS.fr, `${file}: clé fr manquante ${key}`);
@@ -349,4 +349,170 @@ test('i18n front : toutes les clés utilisées dans le HTML existent', () => {
     }
     assert.match(html, /id="(auth)?[Ll]anguageSelect"/);
   }
+});
+
+// --- Régressions i18n : chaînes françaises codées en dur et re-rendu ---
+
+/**
+ * Extrait les littéraux de chaîne d’un fichier JS, en ignorant les
+ * commentaires (les commentaires du code sont en français, c’est
+ * normal). Gère '...', "..." et `...` avec échappements. Les
+ * littéraux d’expression régulière du code ne contiennent ni
+ * guillemet ni séquence de commentaire, donc le scan reste fiable.
+ */
+function extractStringLiterals(source) {
+  const literals = [];
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '/' && source[i + 1] === '/') {
+      const end = source.indexOf('\n', i);
+      i = end === -1 ? source.length : end;
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '*') {
+      const end = source.indexOf('*/', i + 2);
+      i = end === -1 ? source.length : end + 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      let j = i + 1;
+      let value = '';
+      while (j < source.length) {
+        if (source[j] === '\\') { value += source.slice(j, j + 2); j += 2; continue; }
+        if (source[j] === ch) break;
+        value += source[j];
+        j += 1;
+      }
+      literals.push(value);
+      i = j + 1;
+      continue;
+    }
+    i += 1;
+  }
+  return literals;
+}
+
+test('i18n : aucune chaîne française codée en dur hors dictionnaires', () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  // Chaînes visibles en français : elles ne doivent vivre que dans les
+  // dictionnaires (src/i18n.js, public/i18n.js) ou, pour l’e-mail, dans
+  // RESET_EMAIL_STRINGS de mailer.js (exclu ici). Une occurrence dans
+  // un autre fichier est une régression (ex. 'Sans titre' dans la
+  // corbeille au lieu de t('notes.untitled')).
+  const bannedFrench = [
+    'Sans titre', 'Privée', 'Corbeille', 'Déconnexion', 'Mot de passe',
+    'Code de récupération', 'Se connecter', 'Créer mon compte', 'Mes notes',
+    'Partagées avec moi', 'Partagée par', 'Partagée avec', 'Nouvelle note',
+    'Étiquettes', 'Rechercher', 'Aucune note', 'Aucun utilisateur',
+    'Aucun destinataire', 'Aucune étiquette', 'Mon compte', 'Enregistrer',
+    'Restaurer', 'Supprimer définitivement', 'Mettre à la corbeille',
+    'Quitter le partage', 'Épingler', 'Désépingler', 'Enregistrement',
+    'Modifications non enregistrées', 'Échec', 'La note est vide',
+    'Tapez au moins', 'Retirer', 'Partager avec', 'Filtrer', 'Actualiser',
+    'Accès refusé', 'Ce compte', 'Historique des versions', 'Aperçu Markdown',
+    'Masquer', 'Version restaurée', 'Supprimée le', 'effacement définitif',
+    'La corbeille est vide', 'Les notes supprimées', 'Toutes les étiquettes',
+    'Retrouvez vos notes', 'Nouveau mot de passe', 'Mot de passe actuel',
+    'Changer le mot de passe', 'Adresse e-mail', 'Exporter', 'Réinitialiser',
+    'Réinitialise', 'Bonjour', 'Connectez-vous', 'Invalide', 'introuvable',
+    'désactivé', 'caractères maximum', 'Une erreur est survenue', 'Fermer',
+    'Copier', 'Continuer', 'Je l’ai noté', 'Votre code', 'Notez ce code',
+    'plus jamais affiché', 'Langue', 'Français', 'Utilisateur', 'Créé le',
+    'Réactiver', 'Désactiver', 'Nouveau code', 'Mot de passe temporaire',
+    'Supprimer', 'Transmettez-le', 'Génère un nouveau code', 'Télécharge',
+    'hors corbeille', 'Laissez vide', 'Optionnelle', 'Les autres sessions',
+    'Mot de passe changé', 'Adresse e-mail enregistrée', 'Adresse e-mail retirée',
+    'Nouveau code généré', 'Étiquette trop longue', 'étiquettes maximum',
+    'Rechercher un utilisateur', 'Partage', 'Choisir un nouveau mot de passe',
+    'Retour à la connexion', 'Pas encore de compte', 'Déjà un compte',
+    'Utiliser mon code', 'Entrez votre', 'Choisissez un nouveau',
+    'réinitialisation', 'valable 30 minutes', 'une seule fois', 'À très vite',
+    'ne pas y répondre', 'Le bouton ne fonctionne pas', 'Si tu n’es pas',
+    'ton mot de passe actuel', 'Ce lien expire', 'Clique sur le bouton',
+    'Tu as demandé', 'Trop de tentatives', 'Réessayez', 'quelques minutes', 'invalide ou expiré',
+    'Demandez-en un nouveau', 'utilisez votre code', 'Seul le propriétaire',
+    'Vous êtes déjà propriétaire', 'ne peut pas quitter', 'Format d’export',
+    'booléen requis', 'Vous ne pouvez pas', 'propre compte',
+    'Nom d’utilisateur', 'Adresse e-mail (optionnel)', 'est déjà utilisée',
+    'est déjà pris', 'requis', 'incorrect', 'Contactez un administrateur',
+    'Ce compte est désactivé', 'Réinitialise ton', 'Choisis',
+    'expire dans 30 minutes', 'ne peut être utilisé',
+    'Si tu n’es pas à l’origine', 'ignore cet e-mail', 'reste inchangé',
+    'E-mail automatique', 'merci de ne pas y répondre',
+    'en ouvrant ce lien', 'Copie ce lien', 'dans ton navigateur',
+    'Rôle', 'État',
+  ];
+  for (const file of [
+    '../public/app.js', '../public/admin.js', '../public/markdown.js',
+    '../src/server.js', '../src/http.js', '../src/sessions.js', '../src/rate-limit.js',
+    '../src/notes.js', '../src/auth.js', '../src/db.js', '../src/migrate.js',
+    '../src/seed-admin.js', '../src/mailer.js',
+    '../src/routes/auth.js', '../src/routes/admin.js', '../src/routes/notes.js',
+  ]) {
+    let source = readFileSync(path.join(root, file), 'utf8');
+    if (file.endsWith('mailer.js')) {
+      // Le dictionnaire de l’e-mail est la seule exception autorisée.
+      const start = source.indexOf('const RESET_EMAIL_STRINGS');
+      const end = source.indexOf('export function buildResetEmail');
+      assert.ok(start !== -1 && end !== -1 && start < end, 'mailer.js: bloc RESET_EMAIL_STRINGS introuvable');
+      source = source.slice(0, start) + source.slice(end);
+    }
+    for (const literal of extractStringLiterals(source)) {
+      for (const phrase of bannedFrench) {
+        assert.ok(!literal.includes(phrase), `${file}: chaîne française en dur « ${phrase} » dans ${JSON.stringify(literal.slice(0, 100))}`);
+      }
+    }
+  }
+});
+
+test('i18n : la bascule de langue re-rend les listes sans attendre le réseau', () => {
+  // Cause du badge « Privée » resté en français en prod : les cartes
+  // n’étaient re-rendues qu’après le POST de la langue puis le GET des
+  // notes. La bascule doit d’abord re-rendre les listes à partir des
+  // données déjà chargées, avant tout await.
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const appSource = readFileSync(path.join(root, '../public/app.js'), 'utf8');
+  const start = appSource.indexOf('async function applyLanguage');
+  const end = appSource.indexOf('function bindLanguageSelect', start);
+  assert.ok(start !== -1 && end !== -1, 'applyLanguage introuvable dans app.js');
+  const body = appSource.slice(start, end);
+  for (const render of ['renderNotes()', 'renderTrash()', 'renderVersions()']) {
+    assert.ok(body.includes(render), `applyLanguage doit appeler ${render}`);
+    assert.ok(body.indexOf(render) < body.indexOf('await'), `${render} doit précéder le premier await de applyLanguage`);
+  }
+  // Le badge des cartes et le titre des notes sans titre passent par le dictionnaire.
+  setFrontLanguage('en');
+  assert.equal(frontT('notes.private'), 'Private');
+  assert.equal(frontT('notes.untitled'), 'Untitled');
+  assert.equal(frontT('trash.deletedOn', { deleted: '2026-12-08', purge: '2027-01-07' }), 'Deleted on 2026-12-08 · permanently erased on 2027-01-07');
+  setFrontLanguage('fr');
+  assert.equal(frontT('notes.private'), 'Privée');
+});
+
+test('i18n : chaque placeholder et aria-label du HTML est traduit', () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const ariaAllowlist = new Set(['Fedora Notave']); // nom de marque, identique dans les deux langues
+  for (const file of ['../public/index.html', '../public/admin.html']) {
+    const html = readFileSync(path.join(root, file), 'utf8');
+    for (const [, tag] of html.matchAll(/<([a-zA-Z][^>]*?)>/g)) {
+      for (const [attr, i18nAttr] of [
+        ['aria-label', 'data-i18n-aria-label'],
+        ['placeholder', 'data-i18n-placeholder'],
+        ['title', 'data-i18n-title'],
+      ]) {
+        const match = tag.match(new RegExp(`${attr}="([^"]*)"`));
+        if (!match) continue;
+        if (attr === 'aria-label' && ariaAllowlist.has(match[1])) continue;
+        assert.ok(tag.includes(`${i18nAttr}="`), `${file}: <${tag.slice(0, 70)}...> a un ${attr}="${match[1]}" sans ${i18nAttr}`);
+        const key = tag.match(new RegExp(`${i18nAttr}="([^"]+)"`))[1];
+        assert.ok(key in FRONT_STRINGS.fr, `${file}: clé fr manquante ${key}`);
+        assert.ok(key in FRONT_STRINGS.en, `${file}: clé en manquante ${key}`);
+      }
+    }
+    assert.match(html, /<meta name="description"[^>]*data-i18n-content="(app|admin)\.description"/, `${file}: meta description sans data-i18n-content`);
+  }
+  const i18nSource = readFileSync(path.join(root, '../public/i18n.js'), 'utf8');
+  assert.ok(i18nSource.includes('data-i18n-content'), 'applyStaticI18n doit traduire la meta description via data-i18n-content');
+  assert.ok(i18nSource.includes('hasStoredLanguage'), 'i18n.js doit exposer hasStoredLanguage');
 });

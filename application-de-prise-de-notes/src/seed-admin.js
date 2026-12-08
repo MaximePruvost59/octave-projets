@@ -37,20 +37,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const username = process.env.ADMIN_USERNAME;
   const password = process.env.ADMIN_PASSWORD;
   if (!username && !password) {
-    console.log('ADMIN_USERNAME / ADMIN_PASSWORD non définis : seed admin ignoré.');
+    console.log('ADMIN_USERNAME / ADMIN_PASSWORD not set: admin seed skipped.');
     await pool.end();
   } else if (!username || !password) {
-    console.error('Définissez ADMIN_USERNAME et ADMIN_PASSWORD ensemble.');
+    console.error('Set ADMIN_USERNAME and ADMIN_PASSWORD together.');
     await pool.end().catch(() => {});
     process.exit(1);
   } else {
     try {
       const result = await seedAdmin({ username, password });
       console.log(result.created
-        ? `Compte admin « ${result.username} » créé.`
-        : `Compte admin « ${result.username} » mis à jour (mot de passe réinitialisé, sessions invalidées).`);
+        ? `Admin account "${result.username}" created.`
+        : `Admin account "${result.username}" updated (password reset, sessions invalidated).`);
       if (result.recoveryCode) {
-        console.log(`Code de récupération admin (affiché une seule fois) : ${result.recoveryCode}`);
+        console.log(`Admin recovery code (shown only once): ${result.recoveryCode}`);
       }
       await pool.end();
     } catch (error) {

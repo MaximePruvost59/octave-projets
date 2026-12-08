@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="app.title">Notave — Vos notes, sous le fedora</title>
-  <meta name="description" content="Notave, l’application de notes en verre dépoli : notes personnelles, partages, étiquettes et corbeille.">
+  <meta name="description" data-i18n-content="app.description" content="Notave, l’application de notes en verre dépoli : notes personnelles, partages, étiquettes et corbeille.">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -19,7 +19,7 @@
         </svg><div><p class="eyebrow">Notave</p><h1 data-i18n="app.myNotes">Mes notes</h1></div></div>
       <div id="sessionBox" class="session hidden">
         <span id="currentUser"></span>
-        <label class="lang-picker"><span class="visually-hidden" data-i18n="app.language">Langue</span><select id="languageSelect" aria-label="Langue"><option value="fr">Français</option><option value="en">English</option></select></label>
+        <label class="lang-picker"><span class="visually-hidden" data-i18n="app.language">Langue</span><select id="languageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label>
         <a id="adminLink" class="btn ghost hidden" href="/admin" data-i18n="app.admin">Admin</a>
         <button id="accountBtn" class="btn ghost" type="button" data-i18n="app.account">Mon compte</button>
         <button id="logoutBtn" class="btn ghost" type="button" data-i18n="app.logout">Déconnexion</button>
@@ -27,7 +27,7 @@
     </header>
 
     <section id="authView" class="auth glass">
-      <div class="lang-picker auth-lang"><label><span data-i18n="app.language">Langue</span><select id="authLanguageSelect" aria-label="Langue"><option value="fr">Français</option><option value="en">English</option></select></label></div>
+      <div class="lang-picker auth-lang"><label><span data-i18n="app.language">Langue</span><select id="authLanguageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label></div>
       <div class="auth-brand">
         <svg class="fedora-logo" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
           <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
@@ -42,9 +42,9 @@
       <p id="authIntro" class="muted">Retrouvez vos notes et celles partagées avec vous.</p>
       <form id="authForm">
         <label id="usernameLabel">Nom d’utilisateur<input id="username" autocomplete="username" required minlength="3" maxlength="40"></label>
-        <label id="emailLabel" class="hidden">Adresse e-mail (optionnel)<input id="email" type="email" autocomplete="email" maxlength="254" placeholder="vous@exemple.fr"></label>
+        <label id="emailLabel" class="hidden">Adresse e-mail (optionnel)<input id="email" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"></label>
         <label id="passwordLabel">Mot de passe<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
-        <label id="recoveryLabel" class="hidden">Code de récupération<input id="recoveryCode" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
+        <label id="recoveryLabel" class="hidden">Code de récupération<input id="recoveryCode" autocomplete="off" data-i18n-placeholder="auth.recoveryPlaceholder" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
         <p id="authError" class="error" role="alert"></p>
         <p id="authOk" class="ok" role="status"></p>
         <button id="authSubmit" class="btn primary wide" type="submit">Se connecter</button>
@@ -67,10 +67,10 @@
     <section id="appView" class="hidden">
       <div class="toolbar glass">
         <input id="search" type="search" data-i18n-placeholder="notes.searchPlaceholder" placeholder="Rechercher dans les notes…" data-i18n-aria-label="notes.searchPlaceholder" aria-label="Rechercher">
-        <button id="trashBtn" class="btn ghost" type="button">Corbeille</button>
+        <button id="trashBtn" class="btn ghost" type="button" data-i18n="notes.trash">Corbeille</button>
         <button id="newNoteBtn" class="btn primary" type="button" data-i18n="notes.new">＋ Nouvelle note</button>
       </div>
-      <div id="tagFilters" class="chips tag-filters" aria-label="Filtrer par étiquette"></div>
+      <div id="tagFilters" class="chips tag-filters" aria-label="Filtrer par étiquette" data-i18n-aria-label="notes.filterByTag"></div>
       <h2 class="section-title" data-i18n="notes.mine">Mes notes</h2>
       <div id="mine" class="grid"></div>
       <p id="mineEmpty" class="empty glass hidden" data-i18n="notes.mineEmpty">Aucune note pour le moment.</p>
@@ -100,7 +100,7 @@
     <form id="changeEmailForm">
       <h3 data-i18n="account.email">Adresse e-mail</h3>
       <p class="muted" data-i18n="account.emailIntro">Optionnelle : elle permet de réinitialiser votre mot de passe par e-mail. Laissez vide pour la retirer.</p>
-      <label><span data-i18n="account.emailLabel">Adresse e-mail</span><input id="accountEmail" type="email" autocomplete="email" maxlength="254" placeholder="vous@exemple.fr"></label>
+      <label><span data-i18n="account.emailLabel">Adresse e-mail</span><input id="accountEmail" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"></label>
       <label><span data-i18n="account.emailPassword">Mot de passe</span><input id="emailPassword" type="password" autocomplete="current-password" required></label>
       <button class="btn primary" type="submit" data-i18n="account.emailSubmit">Enregistrer l’e-mail</button>
     </form>
@@ -113,7 +113,7 @@
     </form>
     <section class="account-export">
       <h3 data-i18n="account.language">Langue</h3>
-      <label class="lang-picker"><select id="accountLanguageSelect" aria-label="Langue"><option value="fr">Français</option><option value="en">English</option></select></label>
+      <label class="lang-picker"><select id="accountLanguageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label>
     </section>
     <section class="account-export">
       <h3 data-i18n="account.export">Exporter mes notes</h3>
@@ -137,7 +137,7 @@
       <textarea id="noteBody" rows="12" maxlength="50000" data-i18n-placeholder="editor.bodyPlaceholder" placeholder="Écrivez votre note… (Markdown léger accepté : **gras**, # titre, - [ ] tâche)"></textarea>
       <div class="preview-box">
         <button id="previewBtn" class="btn ghost small" type="button" data-i18n="editor.previewShow">Aperçu Markdown</button>
-        <div id="notePreview" class="md-preview hidden" aria-label="Aperçu Markdown"></div>
+        <div id="notePreview" class="md-preview hidden" aria-label="Aperçu Markdown" data-i18n-aria-label="editor.previewLabel"></div>
       </div>
       <div id="historyBox" class="history-box hidden">
         <h3 data-i18n="editor.history">Historique des versions</h3>
