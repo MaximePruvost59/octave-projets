@@ -3,14 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Administration — Octave Notes</title>
+  <title>Administration — Notave</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <div class="aurora" aria-hidden="true"></div>
   <main class="shell">
     <header class="topbar glass">
-      <div><p class="eyebrow">Octave Notes</p><h1>Administration</h1></div>
+      <div class="brand-lockup"><svg class="fedora-logo small" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
+          <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
+          <path d="M33 52 C35 31 42 16 60 16 C78 16 85 31 87 52 C74 58 46 58 33 52 Z" fill="#211522" stroke="rgba(255,255,255,.28)"/>
+          <path d="M46 19 C52 25 68 25 74 19 C68 15 52 15 46 19 Z" fill="#120b14"/>
+          <path d="M34.5 44 C47 50 73 50 85.5 44 L87 52 C74 58 46 58 33 52 Z" fill="#7a1f35"/>
+        </svg><div><p class="eyebrow">Notave</p><h1>Administration</h1></div></div>
       <div id="sessionBox" class="session hidden">
         <span id="currentUser"></span>
         <a class="btn ghost" href="/">Mes notes</a>
@@ -19,6 +24,12 @@
     </header>
 
     <section id="loginView" class="auth glass hidden">
+      <div class="auth-brand compact"><svg class="fedora-logo" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
+          <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
+          <path d="M33 52 C35 31 42 16 60 16 C78 16 85 31 87 52 C74 58 46 58 33 52 Z" fill="#211522" stroke="rgba(255,255,255,.28)"/>
+          <path d="M46 19 C52 25 68 25 74 19 C68 15 52 15 46 19 Z" fill="#120b14"/>
+          <path d="M34.5 44 C47 50 73 50 85.5 44 L87 52 C74 58 46 58 33 52 Z" fill="#7a1f35"/>
+        </svg><p class="auth-wordmark">Notave</p></div>
       <h2>Connexion admin</h2>
       <p class="muted">Connectez-vous avec le compte administrateur.</p>
       <form id="loginForm">

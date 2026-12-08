@@ -1,6 +1,6 @@
-# Application de prise de notes — Node.js + PostgreSQL
+# Notave — Node.js + PostgreSQL
 
-Version autonome de l’application de notes : interface web en français au style **Liquid Glass**, back-end **Node.js** (API REST, sans framework) et vraie base de données **PostgreSQL** externe. Les dépendances npm de production sont le pilote `pg` et `nodemailer` (envoi SMTP) ; `embedded-postgres` n’est qu’une devDependency pour les tests.
+Version autonome de **Notave**, l’application de notes au fedora : interface web en français au style **Liquid Glass**, back-end **Node.js** (API REST, sans framework) et vraie base de données **PostgreSQL** externe. Les dépendances npm de production sont le pilote `pg` et `nodemailer` (envoi SMTP) ; `embedded-postgres` n’est qu’une devDependency pour les tests.
 
 ## Fonctionnalités
 
@@ -160,7 +160,7 @@ SMTP_PORT=587
 SMTP_SECURE=false
 SMTP_USER=notes@exemple.fr
 SMTP_PASS='le-mot-de-passe-ou-cle-api-fourni-par-le-fournisseur'
-MAIL_FROM='Octave Notes <notes@exemple.fr>'
+MAIL_FROM='Notave <notes@exemple.fr>'
 ```
 
 Sans `SMTP_HOST`, aucun e-mail n’est envoyé et l’application fonctionne normalement avec le seul code de récupération. L’envoi réel dépend donc des identifiants SMTP fournis à l’hébergement ; pensez aussi à la réputation d’expédition (SPF/DKIM chez votre fournisseur) pour éviter les spams.

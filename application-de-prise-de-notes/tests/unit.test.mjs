@@ -74,7 +74,7 @@ test('mailer : non configuré sans SMTP, aucun envoi tenté', async () => {
 test('e-mail de reset : objet, préheader, bouton, lien et expiration', () => {
   const url = 'https://notes.exemple.fr/reset-password?token=abc';
   const mail = buildResetEmail({ username: 'alice', resetUrl: url });
-  assert.equal(mail.subject, 'Réinitialise ton mot de passe — Octave Notes');
+  assert.equal(mail.subject, 'Réinitialise ton mot de passe — Notave');
   assert.match(mail.preheader, /30 minutes/);
   assert.match(mail.preheader, /une seule fois/);
   // Version texte soignée et complète

@@ -89,7 +89,7 @@ if (req.method === 'GET' && pathname === '/api/notes/export') {
   const day = new Date().toISOString().slice(0, 10);
   res.writeHead(200, {
     'Content-Type': format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8',
-    'Content-Disposition': `attachment; filename="octave-notes-${day}.${format}"`,
+    'Content-Disposition': `attachment; filename="notave-${day}.${format}"`,
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store',
   });

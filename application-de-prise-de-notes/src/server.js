@@ -80,7 +80,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, () => {
-  console.log(`Application de notes sur http://localhost:${port}`);
+  console.log(`Notave sur http://localhost:${port}`);
   // Purge de la corbeille au démarrage, puis à la lecture des listes.
   purgeExpiredTrash().catch((error) => console.error('Purge de la corbeille impossible :', error.message || error));
 });

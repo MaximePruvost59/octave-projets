@@ -19,7 +19,7 @@ export function smtpConfigured(env = process.env) {
 }
 
 export function buildResetEmail({ username, resetUrl }) {
-  const subject = 'Réinitialise ton mot de passe — Octave Notes';
+  const subject = 'Réinitialise ton mot de passe — Notave';
   const preheader = 'Ton lien de réinitialisation est valable 30 minutes et ne peut être utilisé qu’une seule fois.';
   const safeUsername = username ? escapeHtml(username) : '';
   const safeResetUrl = escapeHtml(resetUrl);
@@ -31,7 +31,7 @@ export function buildResetEmail({ username, resetUrl }) {
     '',
     greetingText,
     '',
-    'Tu as demandé la réinitialisation du mot de passe de ton compte Octave Notes.',
+    'Tu as demandé la réinitialisation du mot de passe de ton compte Notave.',
     'Choisis un nouveau mot de passe en ouvrant ce lien :',
     '',
     resetUrl,
@@ -45,7 +45,7 @@ export function buildResetEmail({ username, resetUrl }) {
     'Octave',
     '',
     '—',
-    'Octave Notes · E-mail automatique, merci de ne pas y répondre.',
+    'Notave · E-mail automatique, merci de ne pas y répondre.',
   ].join('\n');
 
   const html = `<!DOCTYPE html>
@@ -79,14 +79,14 @@ export function buildResetEmail({ username, resetUrl }) {
       <table role="presentation" class="email-card" width="560" cellpadding="0" cellspacing="0" border="0" bgcolor="#1b2138" style="width:560px;max-width:100%;background-color:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.34);border-radius:28px;">
         <tr>
           <td class="email-padding" style="padding:34px 40px 8px 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;">
-            <p style="margin:0 0 10px 0;font-size:12px;line-height:16px;letter-spacing:3px;font-weight:700;color:#e8a7b4;text-transform:uppercase;">Octave Notes</p>
+            <p style="margin:0 0 10px 0;font-size:12px;line-height:16px;letter-spacing:3px;font-weight:700;color:#e8a7b4;text-transform:uppercase;">Notave</p>
             <h1 class="email-title email-text" style="margin:0;font-size:32px;line-height:38px;letter-spacing:-.5px;font-weight:800;color:#f7f8ff;">Réinitialise ton<br>mot de passe</h1>
           </td>
         </tr>
         <tr>
           <td class="email-padding" style="padding:18px 40px 0 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:16px;line-height:25px;color:#eef0ff;">
             <p class="email-text" style="margin:0 0 14px 0;">${greetingHtml}</p>
-            <p class="email-text" style="margin:0;">Tu as demandé la réinitialisation du mot de passe de ton compte Octave Notes. Clique sur le bouton ci-dessous pour en choisir un nouveau.</p>
+            <p class="email-text" style="margin:0;">Tu as demandé la réinitialisation du mot de passe de ton compte Notave. Clique sur le bouton ci-dessous pour en choisir un nouveau.</p>
           </td>
         </tr>
         <tr>
@@ -129,7 +129,7 @@ export function buildResetEmail({ username, resetUrl }) {
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-top:1px solid rgba(255,255,255,.18);">
               <tr>
                 <td align="center" style="padding-top:18px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:12px;line-height:18px;color:#9aa1bd;">
-                  <p class="email-muted" style="margin:0;">Octave Notes · E-mail automatique, merci de ne pas y répondre.</p>
+                  <p class="email-muted" style="margin:0;">Notave · E-mail automatique, merci de ne pas y répondre.</p>
                 </td>
               </tr>
             </table>

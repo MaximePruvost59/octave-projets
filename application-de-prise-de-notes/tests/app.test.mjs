@@ -391,7 +391,7 @@ test('forgot-password : réponse neutre, e-mail capturé, ancien jeton invalidé
   let mails = await capturedMails();
   assert.equal(mails.length, 1);
   assert.equal(mails[0].to, carolEmail);
-  assert.equal(mails[0].subject, 'Réinitialise ton mot de passe — Octave Notes');
+  assert.equal(mails[0].subject, 'Réinitialise ton mot de passe — Notave');
   const firstToken = tokenFromMail(mails[0]);
 
   // Deuxième demande (par e-mail, casse libre) : le premier jeton tombe.
@@ -787,7 +787,7 @@ test('export Markdown et JSON : contenu, en-têtes, corbeille exclue, partages i
   const mdRes = await fetch(`${base}/api/notes/export?format=md`, { headers: { Cookie: ownerCookie } });
   assert.equal(mdRes.status, 200);
   assert.match(mdRes.headers.get('content-type'), /text\/markdown/);
-  assert.match(mdRes.headers.get('content-disposition'), /attachment; filename="octave-notes-\d{4}-\d{2}-\d{2}\.md"/);
+  assert.match(mdRes.headers.get('content-disposition'), /attachment; filename="notave-\d{4}-\d{2}-\d{2}\.md"/);
   const md = await mdRes.text();
   assert.match(md, /## À exporter/);
   assert.match(md, /Étiquettes : export/);

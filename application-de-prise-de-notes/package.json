@@ -3,12 +3,12 @@
     "nodemailer": "^10.6.4",
     "pg": "^8.23.1"
   },
-  "description": "Application de prise de notes autonome en Node.js et PostgreSQL, interface Liquid Glass.",
+  "description": "Notave, application de notes autonome en Node.js et PostgreSQL, interface Liquid Glass.",
   "engines": {
     "node": ">=20"
   },
   "license": "ISC",
-  "name": "application-de-prise-de-notes",
+  "name": "notave",
   "private": true,
   "scripts": {
     "start": "node src/server.js",
