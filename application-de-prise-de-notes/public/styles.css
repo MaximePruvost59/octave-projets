@@ -86,3 +86,9 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 .history-box { border-top: 1px solid rgba(255,255,255,.25); padding-top: 16px; }
 .version-list { display: grid; gap: 8px; }
 .version-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+.share-search { display: grid; gap: 8px; }
+.share-results { display: grid; gap: 6px; font-size: .92rem; opacity: .95; }
+.share-result { text-align: left; border: 1px solid rgba(255,255,255,.28); border-radius: 14px;
+  padding: 10px 14px; color: inherit; background: rgba(255,255,255,.10); cursor: pointer; font: inherit; }
+.share-result:hover { background: rgba(255,255,255,.22); }

@@ -133,10 +133,9 @@
       <div id="shareBox" class="share-box hidden">
         <h3>Partage</h3>
         <div id="sharedWith" class="chips"></div>
-        <div class="share-add">
-          <input id="shareUsername" list="userSuggestions" placeholder="Nom d’utilisateur">
-          <datalist id="userSuggestions"></datalist>
-          <button id="addShareBtn" class="btn" type="button">Partager</button>
+        <div class="share-search">
+          <input id="shareUsername" type="search" autocomplete="off" placeholder="Rechercher un utilisateur à ajouter…">
+          <div id="shareResults" class="share-results" aria-live="polite"></div>
         </div>
       </div>
       <p id="editorError" class="error" role="alert"></p>

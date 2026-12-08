@@ -11,7 +11,7 @@ import { publicUser } from '../sessions.js';
 import {
   NOTE_SELECT, cleanNote, normalizeTag, replaceNoteTags,
   purgeExpiredTrash, noteRow, getAccessibleNote,
-  matchesSearch, buildExport, recordNoteVersion, versionRow,
+  matchesSearch, buildExport, recordNoteVersion, versionRow, foldText,
 } from '../notes.js';
 
 export async function handleNotes(req, res, url, user) {
@@ -21,13 +21,21 @@ if (req.method === 'GET' && pathname === '/api/me') {
   return sendJson(res, 200, { user: publicUser(user) });
 }
 
+// Recherche de destinataires pour le partage : jamais l’annuaire
+// complet. En dessous de 2 caractères, aucun résultat ; au-delà,
+// correspondance partielle sur le nom d’utilisateur (seul nom
+// affiché dans cette version), insensible à la casse et aux
+// accents via foldText, 8 résultats maximum, préfixes d’abord.
+// L’utilisateur courant et les comptes désactivés sont exclus.
 if (req.method === 'GET' && pathname === '/api/users') {
-  const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+  const q = foldText((url.searchParams.get('q') || '').trim());
+  if (q.length < 2) return sendJson(res, 200, { users: [] });
+  const escaped = q.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
   const { rows } = await query(
     `SELECT id, username FROM users
-     WHERE id <> $1 AND disabled_at IS NULL AND username_normalized LIKE $2
-     ORDER BY username LIMIT 50`,
-    [user.id, `%${q.replaceAll('%', '\\%').replaceAll('_', '\\_')}%`],
+     WHERE id <> $1 AND disabled_at IS NULL AND username_normalized LIKE $2 ESCAPE '\\'
+     ORDER BY (username_normalized LIKE $3 ESCAPE '\\') DESC, username LIMIT 8`,
+    [user.id, `%${escaped}%`, `${escaped}%`],
   );
   return sendJson(res, 200, { users: rows.map((r) => ({ id: Number(r.id), username: r.username })) });
 }

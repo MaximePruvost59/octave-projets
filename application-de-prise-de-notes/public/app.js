@@ -365,6 +365,7 @@ function openEditor(note = null) {
   $('noteBody').value = note?.body || '';
   $('editorError').textContent = '';
   $('shareUsername').value = '';
+  $('shareResults').replaceChildren();
   $('tagInput').value = '';
   setSaveStatus(note ? 'Enregistré' : '');
   refreshEditorControls();
@@ -587,27 +588,53 @@ $('leaveShareBtn').addEventListener('click', async () => {
   } catch (error) { $('editorError').textContent = error.message; }
 });
 
-$('shareUsername').addEventListener('input', async () => {
-  const q = encodeURIComponent($('shareUsername').value.trim());
-  const { users } = await api(`/api/users?q=${q}`).catch(() => ({ users: [] }));
-  $('userSuggestions').replaceChildren(...users.map((user) => {
-    const option = document.createElement('option');
-    option.value = user.username;
-    return option;
-  }));
-});
-
-$('addShareBtn').addEventListener('click', async () => {
-  try {
-    const { user } = await api(`/api/notes/${editing.id}/shares`, {
-      method: 'POST',
-      body: JSON.stringify({ username: $('shareUsername').value }),
+// Recherche de destinataires : aucun annuaire complet, résultats
+// au fil de la frappe (dès 2 caractères, 8 maximum côté serveur),
+// clic sur un résultat pour partager. Les destinataires actuels
+// restent affichés en chips au-dessus, avec retrait possible.
+let shareSearchTimer = null;
+let shareSearchSeq = 0;
+function renderShareResults(users, query) {
+  const box = $('shareResults');
+  box.replaceChildren();
+  if (query.length < 2) {
+    if (query.length === 1) box.textContent = 'Tapez au moins 2 caractères.';
+    return;
+  }
+  const candidates = users.filter((u) => !editing?.sharedWith?.some((s) => s.id === u.id));
+  if (!candidates.length) { box.textContent = 'Aucun utilisateur trouvé.'; return; }
+  for (const candidate of candidates) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'share-result';
+    btn.textContent = candidate.username;
+    btn.title = `Partager avec ${candidate.username}`;
+    btn.addEventListener('click', async () => {
+      try {
+        const { user } = await api(`/api/notes/${editing.id}/shares`, {
+          method: 'POST',
+          body: JSON.stringify({ username: candidate.username }),
+        });
+        if (!editing.sharedWith.some((u) => u.id === user.id)) editing.sharedWith.push(user);
+        $('shareUsername').value = '';
+        $('shareResults').replaceChildren();
+        renderSharedWith();
+        await loadNotes();
+      } catch (error) { $('editorError').textContent = error.message; }
     });
-    if (!editing.sharedWith.some((u) => u.id === user.id)) editing.sharedWith.push(user);
-    $('shareUsername').value = '';
-    renderSharedWith();
-    await loadNotes();
-  } catch (error) { $('editorError').textContent = error.message; }
+    box.append(btn);
+  }
+}
+$('shareUsername').addEventListener('input', () => {
+  const query = $('shareUsername').value.trim();
+  clearTimeout(shareSearchTimer);
+  const seq = ++shareSearchSeq;
+  if (query.length < 2) { renderShareResults([], query); return; }
+  shareSearchTimer = setTimeout(async () => {
+    const { users } = await api(`/api/users?q=${encodeURIComponent(query)}`).catch(() => ({ users: [] }));
+    if (seq !== shareSearchSeq) return; // réponse périmée, une frappe plus récente a pris le relais
+    renderShareResults(users, query);
+  }, 200);
 });
 
 const resetToken = new URLSearchParams(location.search).get('token');

@@ -916,3 +916,40 @@ test('interface : aperçu Markdown, export et historique servis', async () => {
   assert.match(app, /data-line/);
   assert.match(app, /\/versions/);
 });
+
+test('recherche de destinataires : filtrage, limite 8, exclusions, q court', async () => {
+  const marker = `zzshare${suffix}`;
+  const seekerCookie = await registerUser(`${marker}seeker`);
+  for (let i = 0; i < 12; i += 1) {
+    await registerUser(`${marker}a${String(i).padStart(2, '0')}`);
+  }
+  // Un candidat désactivé ne doit jamais apparaître.
+  await pool.query('UPDATE users SET disabled_at = now() WHERE username = $1', [`${marker}a00`]);
+
+  // Sans q ou q trop court : pas d’annuaire complet.
+  assert.deepEqual((await request('/api/users', { cookie: seekerCookie })).data.users, []);
+  assert.deepEqual((await request('/api/users?q=', { cookie: seekerCookie })).data.users, []);
+  assert.deepEqual((await request('/api/users?q=z', { cookie: seekerCookie })).data.users, []);
+
+  // Filtrage partiel, limite à 8, soi-même et désactivé exclus.
+  const many = (await request(`/api/users?q=share${suffix}`, { cookie: seekerCookie })).data.users;
+  assert.equal(many.length, 8);
+  assert.ok(many.every((u) => u.username.startsWith(marker)));
+  assert.ok(!many.some((u) => u.username === `${marker}seeker`));
+  assert.ok(!many.some((u) => u.username === `${marker}a00`));
+
+  // Casse et accents ignorés dans la requête.
+  const one = (await request(`/api/users?q=${encodeURIComponent(`ZZSHÀRE${suffix}A07`)}`, { cookie: seekerCookie })).data.users;
+  assert.deepEqual(one.map((u) => u.username), [`${marker}a07`]);
+
+  // Aucun résultat pour une chaîne absente, et authentification requise.
+  assert.deepEqual((await request('/api/users?q=introuvable-xyz', { cookie: seekerCookie })).data.users, []);
+  assert.equal((await request(`/api/users?q=share${suffix}`)).status, 401);
+
+  // Interface : champ de recherche et résultats cliquables, plus de datalist.
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /id="shareResults"/);
+  assert.doesNotMatch(html, /datalist/);
+  const app = await (await fetch(`${base}/app.js`)).text();
+  assert.match(app, /\/api\/users\?q=/);
+});

@@ -20,7 +20,7 @@ Version autonome de l’application de notes : interface web en français au sty
 - **Corbeille** : suppression douce, restauration, suppression définitive, purge automatique après 30 jours ; les notes en corbeille sont exclues des listes, de la recherche et des partages
 - **Étiquettes** : jusqu’à 10 par note (30 caractères maximum, normalisées en minuscules), affichées sur les cartes et filtrables
 - Partage entre utilisateurs :
-  - le propriétaire ajoute/retire des destinataires et voit la liste ;
+  - le propriétaire ajoute/retire des destinataires et voit la liste ; l’ajout passe par une recherche (2 caractères minimum, 8 résultats maximum, insensible à la casse et aux accents), sans jamais exposer l’annuaire complet des comptes ;
   - le destinataire voit la note dans « Partagées avec moi », peut la modifier et quitter le partage ;
   - suppression, épinglage et re-partage réservés au propriétaire, contrôlés côté serveur sur chaque route
 - Validation des entrées et requêtes SQL paramétrées
