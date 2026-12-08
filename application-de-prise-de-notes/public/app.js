@@ -7,6 +7,8 @@
  * Le helper api() est dupliqué dans admin.js à dessein : deux pages
  * indépendantes, pas de module partagé à charger.
  */
+import { renderMarkdown } from '/markdown.js';
+
 const $ = (id) => document.getElementById(id);
 let mode = 'login';
 let notes = { mine: [], shared: [] };
@@ -257,7 +259,7 @@ async function saveNote() {
         : await api('/api/notes', { method: 'POST', body: JSON.stringify(payload) });
       const wasNew = !editing;
       editing = { ...data.note, sharedWith: editing?.sharedWith || data.note.sharedWith || [] };
-      if (wasNew) refreshEditorControls();
+      if (wasNew) { refreshEditorControls(); loadVersions().catch(() => {}); }
       if (editorVersion === version) {
         editorDirty = false;
         editingTags = [...(data.note.tags || [])];
@@ -285,6 +287,66 @@ async function saveNote() {
   return saveInFlight;
 }
 
+// Aperçu Markdown : rendu échappé (public/markdown.js), cases à
+// cocher cliquables qui basculent l’état dans le texte source.
+let previewOpen = false;
+function renderPreview() {
+  $('notePreview').innerHTML = renderMarkdown($('noteBody').value)
+    || '<p class="muted">Rien à prévisualiser.</p>';
+}
+$('previewBtn').addEventListener('click', () => {
+  previewOpen = !previewOpen;
+  $('notePreview').classList.toggle('hidden', !previewOpen);
+  $('previewBtn').textContent = previewOpen ? 'Masquer l’aperçu' : 'Aperçu Markdown';
+  if (previewOpen) renderPreview();
+});
+$('notePreview').addEventListener('change', (event) => {
+  const box = event.target.closest('input[type="checkbox"][data-line]');
+  if (!box) return;
+  const lines = $('noteBody').value.split('\n');
+  const i = Number(box.dataset.line);
+  lines[i] = lines[i].replace(/\[([ xX])\]/, box.checked ? '[x]' : '[ ]');
+  $('noteBody').value = lines.join('\n');
+  markDirty();
+  renderPreview();
+});
+
+// Historique : 20 dernières versions, restauration réversible
+// (l’état courant est versionné avant restauration, côté serveur).
+async function loadVersions() {
+  const box = $('historyBox');
+  const list = $('versionList');
+  if (!editing) { box.classList.add('hidden'); return; }
+  const { versions } = await api(`/api/notes/${editing.id}/versions`).catch(() => ({ versions: [] }));
+  box.classList.toggle('hidden', versions.length === 0);
+  list.replaceChildren(...versions.map((version) => {
+    const row = document.createElement('div');
+    row.className = 'version-row';
+    const label = document.createElement('span');
+    const when = new Date(version.createdAt).toLocaleString('fr-FR');
+    label.textContent = `${when} · par ${version.editorUsername} · ${version.title || 'Sans titre'}`;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'btn small'; btn.textContent = 'Restaurer';
+    btn.addEventListener('click', async () => {
+      if (editorDirty && !(await saveNote())) return;
+      try {
+        const data = await api(`/api/notes/${editing.id}/versions/${version.id}/restore`, { method: 'POST', body: '{}' });
+        editing = data.note;
+        editingTags = [...(data.note.tags || [])];
+        $('noteTitle').value = data.note.title;
+        $('noteBody').value = data.note.body;
+        renderEditingTags();
+        if (previewOpen) renderPreview();
+        setSaveStatus('Version restaurée');
+        await loadVersions();
+        await loadNotes();
+      } catch (error) { $('editorError').textContent = error.message; }
+    });
+    row.append(label, btn);
+    return row;
+  }));
+}
+
 function refreshEditorControls() {
   $('editorTitle').textContent = editing ? 'Modifier la note' : 'Nouvelle note';
   $('shareBox').classList.toggle('hidden', !editing || editing.relation !== 'owner');
@@ -308,6 +370,8 @@ function openEditor(note = null) {
   refreshEditorControls();
   renderEditingTags();
   renderSharedWith();
+  if (previewOpen) renderPreview();
+  loadVersions().catch(() => {});
   $('editor').showModal();
 }
 
@@ -475,7 +539,7 @@ $('trashBtn').addEventListener('click', async () => {
   if (trashOpen) await loadTrash().catch((e) => console.error(e));
 });
 $('noteTitle').addEventListener('input', markDirty);
-$('noteBody').addEventListener('input', markDirty);
+$('noteBody').addEventListener('input', () => { markDirty(); if (previewOpen) renderPreview(); });
 $('addTagBtn').addEventListener('click', addTagFromInput);
 $('tagInput').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTagFromInput(); }

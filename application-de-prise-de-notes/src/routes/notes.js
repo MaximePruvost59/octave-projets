@@ -11,6 +11,7 @@ import { publicUser } from '../sessions.js';
 import {
   NOTE_SELECT, cleanNote, normalizeTag, replaceNoteTags,
   purgeExpiredTrash, noteRow, getAccessibleNote,
+  matchesSearch, buildExport, recordNoteVersion, versionRow,
 } from '../notes.js';
 
 export async function handleNotes(req, res, url, user) {
@@ -51,16 +52,79 @@ if (req.method === 'GET' && pathname === '/api/notes') {
     `${NOTE_SELECT}
      WHERE n.deleted_at IS NULL
        AND (n.owner_id = $1 OR EXISTS (SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.user_id = $1))
-       AND ($2 = '' OR n.title ILIKE '%' || $2 || '%' OR n.body ILIKE '%' || $2 || '%')
-       AND ($3 = '' OR EXISTS (SELECT 1 FROM note_tags nt WHERE nt.note_id = n.id AND nt.tag = $3))
+       AND ($2 = '' OR EXISTS (SELECT 1 FROM note_tags nt WHERE nt.note_id = n.id AND nt.tag = $2))
      ORDER BY (n.owner_id = $1) DESC, n.pinned DESC, n.updated_at DESC`,
-    [user.id, q, tag],
+    [user.id, tag],
   );
-  const notes = rows.map(noteRow);
+  // Recherche texte en mémoire : insensible aux accents/casse, mots
+  // en ET logique (voir matchesSearch). Volume personnel, pas de
+  // besoin d’index plein texte ni de l’extension unaccent.
+  const notes = rows.map(noteRow).filter((n) => matchesSearch(n, q));
   return sendJson(res, 200, {
     mine: notes.filter((n) => n.relation === 'owner'),
     shared: notes.filter((n) => n.relation === 'shared'),
   });
+}
+
+if (req.method === 'GET' && pathname === '/api/notes/export') {
+  const format = (url.searchParams.get('format') || 'md').toLowerCase();
+  if (format !== 'md' && format !== 'json') throw new HttpError(400, 'Format d’export invalide (md ou json).');
+  await purgeExpiredTrash();
+  const { rows } = await query(
+    `${NOTE_SELECT}
+     WHERE n.deleted_at IS NULL
+       AND (n.owner_id = $1 OR EXISTS (SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.user_id = $1))
+     ORDER BY (n.owner_id = $1) DESC, n.pinned DESC, n.updated_at DESC`,
+    [user.id],
+  );
+  const body = buildExport(rows.map(noteRow), format);
+  const day = new Date().toISOString().slice(0, 10);
+  res.writeHead(200, {
+    'Content-Type': format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8',
+    'Content-Disposition': `attachment; filename="octave-notes-${day}.${format}"`,
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  return res.end(body);
+}
+
+const versionsMatch = pathname.match(/^\/api\/notes\/(\d+)\/versions$/);
+if (versionsMatch && req.method === 'GET') {
+  const note = await getAccessibleNote(versionsMatch[1], user.id);
+  const { rows } = await query(
+    `SELECT * FROM note_versions WHERE note_id = $1
+     ORDER BY created_at DESC, id DESC LIMIT 20`,
+    [note.id],
+  );
+  return sendJson(res, 200, { versions: rows.map(versionRow) });
+}
+
+const restoreVersionMatch = pathname.match(/^\/api\/notes\/(\d+)\/versions\/(\d+)\/restore$/);
+if (restoreVersionMatch && req.method === 'POST') {
+  const note = await getAccessibleNote(restoreVersionMatch[1], user.id);
+  const { rows } = await query(
+    'SELECT * FROM note_versions WHERE id = $1 AND note_id = $2',
+    [restoreVersionMatch[2], note.id],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Version introuvable.');
+  const version = versionRow(rows[0]);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // L’état courant est lui-même versionné : restaurer est réversible.
+    await recordNoteVersion(client, note, user);
+    await client.query(
+      'UPDATE notes SET title=$1, body=$2, updated_at=now() WHERE id=$3 AND deleted_at IS NULL',
+      [version.title, version.body, note.id],
+    );
+    await replaceNoteTags(client, note.id, version.tags);
+    const full = await client.query(`${NOTE_SELECT} WHERE n.id = $2`, [user.id, note.id]);
+    await client.query('COMMIT');
+    return sendJson(res, 200, { note: noteRow(full.rows[0]) });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { client.release(); }
 }
 
 if (req.method === 'GET' && pathname === '/api/trash') {
@@ -127,6 +191,17 @@ if (noteMatch && req.method === 'PATCH') {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Historique : seul un changement de contenu crée une version
+    // (épingler ou réenregistrer à l’identique n’en crée pas).
+    const { rows: tagRows } = await client.query(
+      'SELECT tag FROM note_tags WHERE note_id = $1 ORDER BY tag', [note.id],
+    );
+    const currentTags = tagRows.map((r) => r.tag);
+    const tagsChanged = 'tags' in input
+      && JSON.stringify([...input.tags].sort()) !== JSON.stringify(currentTags);
+    if (title !== note.title || body !== note.body || tagsChanged) {
+      await recordNoteVersion(client, note, user);
+    }
     await client.query(
       'UPDATE notes SET title=$1, body=$2, pinned=$3, updated_at=now() WHERE id=$4 AND deleted_at IS NULL',
       [title, body, pinned, note.id],

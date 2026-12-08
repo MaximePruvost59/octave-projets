@@ -12,6 +12,10 @@ Version autonome de l’application de notes : interface web en français au sty
 - Sessions serveur stockées en base (jeton haché), cookie `httpOnly`, `SameSite=Lax`, `Secure` configurable
 - **Panel admin** sur `/admin`, réservé aux comptes avec le rôle `admin` : liste des utilisateurs avec nombre de notes/partages, désactivation/réactivation, nouveau code de récupération ou mot de passe temporaire, suppression de compte
 - Notes isolées par compte : créer, modifier, épingler, rechercher
+- **Recherche insensible aux accents et à la casse** : « idees ete » retrouve « Idées d’été » ; tous les mots doivent correspondre (ET logique), étiquettes incluses
+- **Export** des notes accessibles (hors corbeille) en **Markdown** ou **JSON** téléchargeable, partages inclus avec leur propriétaire
+- **Aperçu Markdown léger** dans l’éditeur : titres, gras/italique, listes, cases à cocher cliquables (elles basculent l’état dans le texte), liens sûrs ; tout HTML injecté est échappé
+- **Historique des versions** : état précédent conservé avant chaque modification de contenu (20 versions maximum par note, sauvegardes d’une même session d’écriture regroupées), restauration réversible, accessible au propriétaire et aux destinataires du partage
 - **Sauvegarde automatique** pendant l’écriture (debounce ~800 ms) avec indicateur d’état ; le bouton « Enregistrer » reste disponible et une erreur réseau ne perd pas le texte
 - **Corbeille** : suppression douce, restauration, suppression définitive, purge automatique après 30 jours ; les notes en corbeille sont exclues des listes, de la recherche et des partages
 - **Étiquettes** : jusqu’à 10 par note (30 caractères maximum, normalisées en minuscules), affichées sur les cartes et filtrables
@@ -31,12 +35,14 @@ application-de-prise-de-notes/
 │   ├── 001_init.sql      # users, sessions, notes, note_shares
 │   ├── 002_users_admin_recovery.sql  # rôle, code de récupération, désactivation
 │   ├── 003_email_password_reset.sql  # e-mail optionnel, jetons de reset
-│   └── 004_trash_and_tags.sql        # corbeille (deleted_at), étiquettes
+│   ├── 004_trash_and_tags.sql        # corbeille (deleted_at), étiquettes
+│   └── 005_versions_and_tag_case.sql  # historique des versions, étiquettes en minuscules
 ├── public/               # Interface Liquid Glass (HTML/CSS/JS, sans build)
 │   ├── index.html        # Application
 │   ├── admin.html        # Panel d’administration (/admin)
 │   ├── styles.css
 │   ├── app.js
+│   ├── markdown.js       # Rendu Markdown léger échappé (aperçu, cases à cocher)
 │   └── admin.js
 ├── src/
 │   ├── server.js         # Point d’entrée : dispatch HTTP + fichiers statiques
@@ -168,6 +174,6 @@ npm ci
 npm test
 ```
 
-Elle couvre inscription et unicité du nom d’utilisateur, connexion, reset via code de récupération avec rotation et invalidation des sessions, e-mail optionnel et son unicité, reset par e-mail (réponse neutre, envoi capturé par un transport de test, jeton valide/expiré/réutilisé, comportement sans SMTP), changement de mot de passe, CRUD/épinglage/recherche des notes, partage et autorisations, refus d’accès admin aux non-admins, seed admin, désactivation, reset admin et suppression de compte.
+Elle couvre inscription et unicité du nom d’utilisateur, connexion, reset via code de récupération avec rotation et invalidation des sessions, e-mail optionnel et son unicité, reset par e-mail (réponse neutre, envoi capturé par un transport de test, jeton valide/expiré/réutilisé, comportement sans SMTP), changement de mot de passe, CRUD/épinglage/recherche des notes (dont insensible aux accents), export Markdown/JSON, rendu Markdown échappé, historique des versions et restauration, partage et autorisations, refus d’accès admin aux non-admins, seed admin, désactivation, reset admin et suppression de compte.
 
 Syntaxe seule : `npm run test:syntax`. Test de bout en bout contre un serveur déjà démarré : `BASE_URL=http://localhost:3000 npm run test:smoke`.

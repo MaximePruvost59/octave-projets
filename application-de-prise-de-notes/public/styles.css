@@ -66,3 +66,21 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 .tags-box { border-top: 1px solid rgba(255,255,255,.25); padding-top: 16px; }
 .save-status { min-height: 1.2em; margin: 0; font-size: .9rem; }
 .trash-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+.preview-box { display: grid; gap: 10px; justify-items: start; }
+.md-preview { width: 100%; padding: 16px 20px; border-radius: 16px; background: rgba(10,14,28,.34);
+  border: 1px solid rgba(255,255,255,.25); line-height: 1.55; overflow-wrap: anywhere; }
+.md-preview h3, .md-preview h4, .md-preview h5 { margin: 12px 0 6px; }
+.md-preview p, .md-preview ul, .md-preview ol, .md-preview blockquote { margin: 6px 0; }
+.md-preview blockquote { border-left: 3px solid rgba(255,255,255,.45); padding-left: 12px; opacity: .85; }
+.md-preview code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(255,255,255,.16);
+  padding: 1px 6px; border-radius: 6px; }
+.md-preview pre { background: rgba(10,14,28,.55); padding: 12px; border-radius: 12px; overflow-x: auto; }
+.md-preview pre code { background: none; padding: 0; }
+.md-preview a { color: #bcd3ff; }
+.md-preview .md-tasks { list-style: none; padding-left: 4px; }
+.md-preview .md-task label { display: flex; gap: 8px; align-items: baseline; font-weight: 400; cursor: pointer; }
+.md-preview .md-task input { width: auto; }
+.history-box { border-top: 1px solid rgba(255,255,255,.25); padding-top: 16px; }
+.version-list { display: grid; gap: 8px; }
+.version-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }

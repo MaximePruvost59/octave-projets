@@ -734,3 +734,179 @@ test('page /admin servie', async () => {
   assert.equal(res.status, 200);
   assert.match(await res.text(), /Administration/);
 });
+
+async function registerUser(name) {
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201, JSON.stringify(reg.data));
+  return reg.cookie;
+}
+
+test('recherche insensible aux accents, tokens en ET, étiquettes incluses', async () => {
+  const cookie = await registerUser(`search_${suffix}z`);
+  const a = await request('/api/notes', {
+    method: 'POST', cookie,
+    body: { title: 'Idées d’été', body: 'Cathédrale et marché de Noël', tags: ['Sorties'] },
+  });
+  await request('/api/notes', { method: 'POST', cookie, body: { title: 'Idées d’hiver', body: 'Ski' } });
+  const ids = (data) => data.mine.map((n) => n.id);
+  assert.deepEqual(ids((await request('/api/notes?q=idees%20ete', { cookie })).data), [a.data.note.id]);
+  assert.deepEqual(ids((await request('/api/notes?q=ID%C3%89ES%20CATHEDRALE', { cookie })).data), [a.data.note.id]);
+  assert.deepEqual(ids((await request('/api/notes?q=noel', { cookie })).data), [a.data.note.id]);
+  assert.deepEqual(ids((await request('/api/notes?q=sorties', { cookie })).data), [a.data.note.id]);
+  assert.equal((await request('/api/notes?q=idees%20ski%20ete', { cookie })).data.mine.length, 0);
+  assert.equal((await request('/api/notes?q=idees', { cookie })).data.mine.length, 2);
+});
+
+test('étiquettes accentuées en majuscules : fusion et filtre', async () => {
+  const cookie = await registerUser(`tagcase_${suffix}z`);
+  const created = await request('/api/notes', {
+    method: 'POST', cookie, body: { title: 'Été', body: 'x', tags: ['ÉTÉ', 'été', 'Test', 'TEST'] },
+  });
+  assert.deepEqual(created.data.note.tags, ['test', 'été']);
+  assert.deepEqual((await request('/api/tags', { cookie })).data.tags, ['test', 'été']);
+  const filtered = await request(`/api/notes?tag=${encodeURIComponent('ÉTÉ')}`, { cookie });
+  assert.deepEqual(filtered.data.mine.map((n) => n.id), [created.data.note.id]);
+});
+
+test('export Markdown et JSON : contenu, en-têtes, corbeille exclue, partages inclus', async () => {
+  const owner = `exporter_${suffix}z`;
+  const guest = `exportguest_${suffix}z`;
+  const ownerCookie = await registerUser(owner);
+  const guestCookie = await registerUser(guest);
+  const mine = await request('/api/notes', {
+    method: 'POST', cookie: ownerCookie, body: { title: 'À exporter', body: 'Contenu **gras**', tags: ['Export'] },
+  });
+  const trashed = await request('/api/notes', {
+    method: 'POST', cookie: ownerCookie, body: { title: 'À la corbeille', body: 'secret corbeille' },
+  });
+  await request(`/api/notes/${trashed.data.note.id}`, { method: 'DELETE', cookie: ownerCookie });
+  await request(`/api/notes/${mine.data.note.id}/shares`, {
+    method: 'POST', cookie: ownerCookie, body: { username: guest },
+  });
+
+  const mdRes = await fetch(`${base}/api/notes/export?format=md`, { headers: { Cookie: ownerCookie } });
+  assert.equal(mdRes.status, 200);
+  assert.match(mdRes.headers.get('content-type'), /text\/markdown/);
+  assert.match(mdRes.headers.get('content-disposition'), /attachment; filename="octave-notes-\d{4}-\d{2}-\d{2}\.md"/);
+  const md = await mdRes.text();
+  assert.match(md, /## À exporter/);
+  assert.match(md, /Étiquettes : export/);
+  assert.doesNotMatch(md, /secret corbeille/);
+
+  const jsonRes = await fetch(`${base}/api/notes/export?format=json`, { headers: { Cookie: guestCookie } });
+  const parsed = await jsonRes.json();
+  assert.equal(parsed.notes.length, 1);
+  assert.equal(parsed.notes[0].relation, 'shared');
+  assert.equal(parsed.notes[0].ownerUsername, owner);
+
+  assert.equal((await request('/api/notes/export?format=pdf', { cookie: ownerCookie })).status, 400);
+  assert.equal((await fetch(`${base}/api/notes/export`)).status, 401);
+});
+
+test('historique : version créée à la modification, auteur et état précédent', async () => {
+  const name = `hist_${suffix}z`;
+  const cookie = await registerUser(name);
+  const created = await request('/api/notes', {
+    method: 'POST', cookie, body: { title: 'V1', body: 'premier', tags: ['un'] },
+  });
+  const id = created.data.note.id;
+  assert.deepEqual((await request(`/api/notes/${id}/versions`, { cookie })).data.versions, []);
+
+  await request(`/api/notes/${id}`, { method: 'PATCH', cookie, body: { title: 'V2', body: 'deuxième', tags: ['deux'] } });
+  const { versions } = (await request(`/api/notes/${id}/versions`, { cookie })).data;
+  assert.equal(versions.length, 1);
+  assert.equal(versions[0].title, 'V1');
+  assert.equal(versions[0].body, 'premier');
+  assert.deepEqual(versions[0].tags, ['un']);
+  assert.equal(versions[0].editorUsername, name);
+});
+
+test('historique : épinglage et réenregistrement identique sans version', async () => {
+  const cookie = await registerUser(`histpin_${suffix}z`);
+  const created = await request('/api/notes', { method: 'POST', cookie, body: { title: 'Stable', body: 'x' } });
+  const id = created.data.note.id;
+  await request(`/api/notes/${id}`, { method: 'PATCH', cookie, body: { pinned: true } });
+  await request(`/api/notes/${id}`, { method: 'PATCH', cookie, body: { title: 'Stable', body: 'x' } });
+  assert.deepEqual((await request(`/api/notes/${id}/versions`, { cookie })).data.versions, []);
+});
+
+test('historique : restauration réversible, étiquettes restaurées', async () => {
+  const cookie = await registerUser(`histrestore_${suffix}z`);
+  const created = await request('/api/notes', {
+    method: 'POST', cookie, body: { title: 'Original', body: 'avant', tags: ['avant'] },
+  });
+  const id = created.data.note.id;
+  await request(`/api/notes/${id}`, { method: 'PATCH', cookie, body: { title: 'Modifié', body: 'après', tags: ['apres'] } });
+  const [version] = (await request(`/api/notes/${id}/versions`, { cookie })).data.versions;
+  // Hors fenêtre de regroupement pour que la restauration versionne l’état courant.
+  await pool.query("UPDATE note_versions SET created_at = now() - interval '2 minutes' WHERE note_id = $1", [id]);
+
+  const restored = await request(`/api/notes/${id}/versions/${version.id}/restore`, {
+    method: 'POST', cookie, body: {},
+  });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.note.title, 'Original');
+  assert.equal(restored.data.note.body, 'avant');
+  assert.deepEqual(restored.data.note.tags, ['avant']);
+  const { versions } = (await request(`/api/notes/${id}/versions`, { cookie })).data;
+  assert.ok(versions.some((v) => v.title === 'Modifié')); // restauration réversible
+  assert.equal((await request(`/api/notes/${id}/versions/999999/restore`, {
+    method: 'POST', cookie, body: {},
+  })).status, 404);
+});
+
+test('historique : destinataire autorisé, tiers et corbeille refusés', async () => {
+  const owner = `histowner_${suffix}z`;
+  const guest = `histguest_${suffix}z`;
+  const outsider = `histout_${suffix}z`;
+  const ownerCookie = await registerUser(owner);
+  const guestCookie = await registerUser(guest);
+  const outsiderCookie = await registerUser(outsider);
+  const created = await request('/api/notes', { method: 'POST', cookie: ownerCookie, body: { title: 'Partagée', body: 'v1' } });
+  const id = created.data.note.id;
+  await request(`/api/notes/${id}/shares`, { method: 'POST', cookie: ownerCookie, body: { username: guest } });
+  await request(`/api/notes/${id}`, { method: 'PATCH', cookie: guestCookie, body: { body: 'v2 par invité' } });
+
+  const guestVersions = (await request(`/api/notes/${id}/versions`, { cookie: guestCookie })).data.versions;
+  assert.equal(guestVersions.length, 1);
+  assert.equal(guestVersions[0].editorUsername, guest);
+  assert.equal((await request(`/api/notes/${id}/versions`, { cookie: outsiderCookie })).status, 404);
+  assert.equal((await request(`/api/notes/${id}/versions/${guestVersions[0].id}/restore`, {
+    method: 'POST', cookie: outsiderCookie, body: {},
+  })).status, 404);
+
+  await request(`/api/notes/${id}`, { method: 'DELETE', cookie: ownerCookie });
+  assert.equal((await request(`/api/notes/${id}/versions`, { cookie: ownerCookie })).status, 404);
+});
+
+test('historique : plafond de 20 versions', async () => {
+  const cookie = await registerUser(`histcap_${suffix}z`);
+  const created = await request('/api/notes', { method: 'POST', cookie, body: { title: 'Plafond', body: 'v0' } });
+  const id = created.data.note.id;
+  const { rows: userRows } = await pool.query('SELECT id, username FROM users WHERE username = $1', [`histcap_${suffix}z`]);
+  for (let i = 0; i < 25; i += 1) {
+    await pool.query(
+      `INSERT INTO note_versions(note_id, editor_id, editor_username, title, body, tags, created_at)
+       VALUES ($1,$2,$3,'Plafond',$4,'[]'::jsonb, now() - ($5 || ' minutes')::interval)`,
+      [id, userRows[0].id, userRows[0].username, `ancienne ${i}`, String(100 - i)],
+    );
+  }
+  await request(`/api/notes/${id}`, { method: 'PATCH', cookie, body: { body: 'nouvelle' } });
+  const { versions } = (await request(`/api/notes/${id}/versions`, { cookie })).data;
+  assert.equal(versions.length, 20);
+  const { rows } = await pool.query('SELECT count(*)::int AS n FROM note_versions WHERE note_id = $1', [id]);
+  assert.equal(rows[0].n, 20);
+});
+
+test('interface : aperçu Markdown, export et historique servis', async () => {
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /Aperçu Markdown/);
+  assert.match(html, /Exporter \(\.md\)/);
+  assert.match(html, /Historique des versions/);
+  const md = await fetch(`${base}/markdown.js`);
+  assert.equal(md.status, 200);
+  assert.match(await md.text(), /renderMarkdown/);
+  const app = await (await fetch(`${base}/app.js`)).text();
+  assert.match(app, /data-line/);
+  assert.match(app, /\/versions/);
+});

@@ -117,3 +117,88 @@ test('e-mail de reset : salutation sans username', () => {
   assert.match(mail.text, /^OCTAVE NOTES\n\nBonjour,/);
   assert.match(mail.html, />Bonjour,</);
 });
+
+import { foldText, matchesSearch, normalizeTag, cleanNote, buildExport } from '../src/notes.js';
+import { renderMarkdown } from '../public/markdown.js';
+
+test('foldText : accents, casse et ligatures', () => {
+  assert.equal(foldText('Idées d’Été'), "idees d'ete");
+  assert.equal(foldText('Œuvre Æsop'), 'oeuvre aesop');
+  assert.equal(foldText('Ça alors, Noël !'), 'ca alors, noel !');
+  assert.equal(foldText(''), '');
+  assert.equal(foldText(null), '');
+});
+
+test('matchesSearch : tokens en ET, titre/corps/étiquettes', () => {
+  const note = { title: 'Idées d’été', body: 'Aller à la cathédrale', tags: ['sorties'] };
+  assert.equal(matchesSearch(note, 'idees'), true);
+  assert.equal(matchesSearch(note, 'idees ete'), true);
+  assert.equal(matchesSearch(note, 'IDÉES CATHEDRALE'), true);
+  assert.equal(matchesSearch(note, 'sorties'), true); // via étiquette
+  assert.equal(matchesSearch(note, 'idees hiver'), false); // ET logique
+  assert.equal(matchesSearch(note, ''), true);
+  assert.equal(matchesSearch(note, '  '), true);
+});
+
+test('étiquettes : minuscules forcées, accents conservés, dédoublonnage', () => {
+  assert.equal(normalizeTag('  ÉTÉ  '), 'été');
+  assert.equal(normalizeTag('Test'), 'test');
+  const note = cleanNote({ title: 'x', body: '', tags: ['Test', 'test', 'TEST', 'Été', 'été'] });
+  assert.deepEqual(note.tags, ['test', 'été']);
+});
+
+test('export Markdown : titre, métadonnées, partages', () => {
+  const md = buildExport([
+    { id: 1, title: 'Recette', body: 'Mixer.', tags: ['cuisine'], pinned: false, relation: 'owner', ownerUsername: 'alice', updatedAt: '2026-12-08T10:00:00Z' },
+    { id: 2, title: '', body: 'Partagée.', tags: [], pinned: false, relation: 'shared', ownerUsername: 'bob', updatedAt: '2026-12-08T10:00:00Z' },
+  ], 'md', new Date('2026-12-08T12:00:00Z'));
+  assert.match(md, /^# Mes notes — export du 2026-12-08/);
+  assert.match(md, /## Recette/);
+  assert.match(md, /Étiquettes : cuisine/);
+  assert.match(md, /## Sans titre/);
+  assert.match(md, /Partagée par bob/);
+  assert.ok(md.includes('Mixer.'));
+});
+
+test('export JSON : structure et champs', () => {
+  const parsed = JSON.parse(buildExport([
+    { id: 3, title: 'T', body: 'B', tags: ['x'], pinned: true, relation: 'owner', ownerUsername: 'alice', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-02T00:00:00Z' },
+  ], 'json', new Date('2026-12-08T12:00:00Z')));
+  assert.equal(parsed.exportedAt, '2026-12-08T12:00:00.000Z');
+  assert.equal(parsed.notes.length, 1);
+  assert.deepEqual(parsed.notes[0].tags, ['x']);
+  assert.equal(parsed.notes[0].pinned, true);
+  assert.equal(JSON.parse(buildExport([], 'json')).notes.length, 0);
+});
+
+test('markdown : titres, gras, italique, code inline', () => {
+  const html = renderMarkdown('# Titre\n**gras** et *italique* et `code **brut**`');
+  assert.match(html, /<h3>Titre<\/h3>/);
+  assert.match(html, /<strong>gras<\/strong>/);
+  assert.match(html, /<em>italique<\/em>/);
+  assert.match(html, /<code>code \*\*brut\*\*<\/code>/);
+});
+
+test('markdown : listes et cases à cocher avec data-line', () => {
+  const html = renderMarkdown('- [ ] à faire\n- [x] fait\n- puce\n1. un\n2. deux');
+  assert.match(html, /<input type="checkbox" data-line="0">/);
+  assert.match(html, /<input type="checkbox" data-line="1" checked>/);
+  assert.match(html, /<li>puce<\/li>/);
+  assert.match(html, /<ol>/);
+  assert.match(html, /<li>deux<\/li>/);
+});
+
+test('markdown : liens sûrs acceptés, schémas dangereux refusés', () => {
+  const html = renderMarkdown('[site](https://exemple.fr) [mail](mailto:a@exemple.fr) [x](javascript:alert(1))');
+  assert.match(html, /<a href="https:\/\/exemple\.fr" target="_blank" rel="noopener noreferrer">site<\/a>/);
+  assert.match(html, /href="mailto:a@exemple\.fr"/);
+  assert.doesNotMatch(html, /href="javascript:/);
+});
+
+test('markdown : HTML injecté échappé, bloc de code brut', () => {
+  const html = renderMarkdown('<script>alert("x")</script>\n```\n**pas gras** <b>\n```');
+  assert.doesNotMatch(html, /<script>/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /<pre><code>\*\*pas gras\*\* &lt;b&gt;<\/code><\/pre>/);
+  assert.doesNotMatch(html, /<strong>pas gras<\/strong>/);
+});

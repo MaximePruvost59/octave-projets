@@ -50,6 +50,8 @@
       <div class="toolbar glass">
         <input id="search" type="search" placeholder="Rechercher dans les notes…" aria-label="Rechercher">
         <button id="trashBtn" class="btn ghost" type="button">Corbeille</button>
+        <a class="btn ghost" href="/api/notes/export?format=md" download>Exporter (.md)</a>
+        <a class="btn ghost" href="/api/notes/export?format=json" download>Exporter (.json)</a>
         <button id="newNoteBtn" class="btn primary" type="button">＋ Nouvelle note</button>
       </div>
       <div id="tagFilters" class="chips tag-filters" aria-label="Filtrer par étiquette"></div>
@@ -104,7 +106,15 @@
         <button id="closeEditor" class="icon-btn" type="button" aria-label="Fermer">×</button>
       </div>
       <input id="noteTitle" maxlength="200" placeholder="Titre">
-      <textarea id="noteBody" rows="12" maxlength="50000" placeholder="Écrivez votre note…"></textarea>
+      <textarea id="noteBody" rows="12" maxlength="50000" placeholder="Écrivez votre note… (Markdown léger accepté : **gras**, # titre, - [ ] tâche)"></textarea>
+      <div class="preview-box">
+        <button id="previewBtn" class="btn ghost small" type="button">Aperçu Markdown</button>
+        <div id="notePreview" class="md-preview hidden" aria-label="Aperçu Markdown"></div>
+      </div>
+      <div id="historyBox" class="history-box hidden">
+        <h3>Historique des versions</h3>
+        <div id="versionList" class="version-list"></div>
+      </div>
       <div class="tags-box">
         <h3>Étiquettes</h3>
         <div id="noteTags" class="chips"></div>
@@ -133,6 +143,6 @@
       </div>
     </form>
   </dialog>
-  <script src="/app.js" defer></script>
+  <script src="/app.js" type="module"></script>
 </body>
 </html>
