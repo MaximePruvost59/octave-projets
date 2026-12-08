@@ -13,7 +13,7 @@ Version autonome de l’application de notes : interface web en français au sty
 - **Panel admin** sur `/admin`, réservé aux comptes avec le rôle `admin` : liste des utilisateurs avec nombre de notes/partages, désactivation/réactivation, nouveau code de récupération ou mot de passe temporaire, suppression de compte
 - Notes isolées par compte : créer, modifier, épingler, rechercher
 - **Recherche insensible aux accents et à la casse** : « idees ete » retrouve « Idées d’été » ; tous les mots doivent correspondre (ET logique), étiquettes incluses
-- **Export** des notes accessibles (hors corbeille) en **Markdown** ou **JSON** téléchargeable, partages inclus avec leur propriétaire
+- **Export** des notes accessibles (hors corbeille) en **Markdown** ou **JSON** téléchargeable, partages inclus avec leur propriétaire, depuis « Mon compte »
 - **Aperçu Markdown léger** dans l’éditeur : titres, gras/italique, listes, cases à cocher cliquables (elles basculent l’état dans le texte), liens sûrs ; tout HTML injecté est échappé
 - **Historique des versions** : état précédent conservé avant chaque modification de contenu (20 versions maximum par note, sauvegardes d’une même session d’écriture regroupées), restauration réversible, accessible au propriétaire et aux destinataires du partage
 - **Sauvegarde automatique** pendant l’écriture (debounce ~800 ms) avec indicateur d’état ; le bouton « Enregistrer » reste disponible et une erreur réseau ne perd pas le texte

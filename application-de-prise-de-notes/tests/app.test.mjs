@@ -901,7 +901,13 @@ test('historique : plafond de 20 versions', async () => {
 test('interface : aperçu Markdown, export et historique servis', async () => {
   const html = await (await fetch(`${base}/`)).text();
   assert.match(html, /Aperçu Markdown/);
-  assert.match(html, /Exporter \(\.md\)/);
+  // L'export vit dans les options du compte, pas dans la barre d'outils.
+  const toolbar = html.slice(html.indexOf('class="toolbar'), html.indexOf('id="tagFilters"'));
+  assert.doesNotMatch(toolbar, /Exporter/);
+  const account = html.slice(html.indexOf('id="accountDialog"'), html.indexOf('id="editor"'));
+  assert.match(account, /Exporter mes notes/);
+  assert.match(account, /Exporter \(\.md\)/);
+  assert.match(account, /Exporter \(\.json\)/);
   assert.match(html, /Historique des versions/);
   const md = await fetch(`${base}/markdown.js`);
   assert.equal(md.status, 200);

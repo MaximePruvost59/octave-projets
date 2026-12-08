@@ -50,8 +50,6 @@
       <div class="toolbar glass">
         <input id="search" type="search" placeholder="Rechercher dans les notes…" aria-label="Rechercher">
         <button id="trashBtn" class="btn ghost" type="button">Corbeille</button>
-        <a class="btn ghost" href="/api/notes/export?format=md" download>Exporter (.md)</a>
-        <a class="btn ghost" href="/api/notes/export?format=json" download>Exporter (.json)</a>
         <button id="newNoteBtn" class="btn primary" type="button">＋ Nouvelle note</button>
       </div>
       <div id="tagFilters" class="chips tag-filters" aria-label="Filtrer par étiquette"></div>
@@ -95,6 +93,14 @@
       <p id="newRecoveryCode" class="recovery-code hidden"></p>
       <button class="btn" type="submit">Régénérer le code</button>
     </form>
+    <section class="account-export">
+      <h3>Exporter mes notes</h3>
+      <p class="muted">Télécharge toutes les notes auxquelles vous avez accès, hors corbeille, partages inclus.</p>
+      <div class="export-actions">
+        <a class="btn ghost" href="/api/notes/export?format=md" download>Exporter (.md)</a>
+        <a class="btn ghost" href="/api/notes/export?format=json" download>Exporter (.json)</a>
+      </div>
+    </section>
     <p id="accountError" class="error" role="alert"></p>
     <p id="accountOk" class="ok" role="status"></p>
   </dialog>

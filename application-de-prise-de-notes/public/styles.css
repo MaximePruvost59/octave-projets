@@ -50,6 +50,8 @@ dialog::backdrop { background: rgba(5,8,18,.52); backdrop-filter: blur(8px); }
 #recoveryView .btn { margin-top: 12px; }
 .ok { color: #b8f4d4; min-height: 1.2em; }
 #accountDialog form { margin-bottom: 22px; }
+.account-export { margin-bottom: 22px; }
+.export-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 .table-wrap { margin-top: 18px; padding: 8px 18px; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; min-width: 860px; }
 th, td { text-align: left; padding: 13px 10px; border-bottom: 1px solid rgba(255,255,255,.16); vertical-align: middle; }
