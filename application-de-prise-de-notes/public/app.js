@@ -16,14 +16,22 @@ import {
 // Langue : stockée en localStorage pour l’écran de connexion, et en
 // base (users.language) une fois connecté. La bascule est immédiate :
 // les textes statiques sont réappliqués et les listes re-rendues.
+// Aligne la valeur affichée de chaque sélecteur de langue sur la langue
+// appliquée : sans ça, au chargement, les textes suivent la langue
+// stockée mais le sélecteur affiche la première option (« Français »),
+// comme observé après une déconnexion depuis /admin.
+function syncLanguageSelects(lang) {
+  for (const id of ['languageSelect', 'authLanguageSelect', 'accountLanguageSelect']) {
+    const el = $(id);
+    if (el) el.value = lang;
+  }
+}
+
 async function applyLanguage(lang, { save = true } = {}) {
   const next = setI18nLanguage(lang);
   storeLanguage(next);
   applyStaticI18n();
-  for (const id of ['languageSelect', 'authLanguageSelect', 'accountLanguageSelect']) {
-    const el = $(id);
-    if (el) el.value = next;
-  }
+  syncLanguageSelects(next);
   setMode(mode);
   refreshEditorControls();
   renderEditingTags();
@@ -491,6 +499,7 @@ function setMode(next) {
   $('password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
   $('toggleAuth').textContent = mode === 'register' ? t('auth.toLogin') : t('auth.toRegister');
   $('toggleReset').textContent = (mode === 'forgot' || mode === 'reset' || mode === 'resetToken') ? t('auth.backToLogin') : t('auth.forgot');
+  $('toggleRecovery').textContent = t('auth.useRecovery');
   $('toggleRecovery').classList.toggle('hidden', mode !== 'forgot');
   $('authError').textContent = '';
   $('authOk').textContent = '';
@@ -722,6 +731,7 @@ $('shareUsername').addEventListener('input', () => {
 });
 
 applyStaticI18n();
+syncLanguageSelects(getLanguage());
 bindLanguageSelect('languageSelect');
 bindLanguageSelect('authLanguageSelect');
 bindLanguageSelect('accountLanguageSelect');

@@ -14,14 +14,21 @@ let users = [];
 let me = null;
 
 // Langue : localStorage avant connexion, puis langue du compte en base.
+// Aligne la valeur affichée de chaque sélecteur de langue sur la langue
+// appliquée : sans ça, au chargement, les textes suivent la langue
+// stockée mais le sélecteur affiche la première option (« Français »).
+function syncLanguageSelects(lang) {
+  for (const id of ['languageSelect', 'authLanguageSelect']) {
+    const el = $(id);
+    if (el) el.value = lang;
+  }
+}
+
 async function applyLanguage(lang, { save = true } = {}) {
   const next = setI18nLanguage(lang);
   storeLanguage(next);
   applyStaticI18n();
-  for (const id of ['languageSelect', 'authLanguageSelect']) {
-    const el = $(id);
-    if (el) el.value = next;
-  }
+  syncLanguageSelects(next);
   renderUsers();
   if (me && save) {
     try { await api('/api/auth/language', { method: 'POST', body: JSON.stringify({ language: next }) }); } catch { /* le choix local reste appliqué */ }
@@ -33,6 +40,7 @@ function bindLanguageSelect(id) {
 }
 setI18nLanguage(storedLanguage());
 applyStaticI18n();
+syncLanguageSelects(getLanguage());
 bindLanguageSelect('languageSelect');
 bindLanguageSelect('authLanguageSelect');
 

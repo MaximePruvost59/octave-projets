@@ -516,3 +516,52 @@ test('i18n : chaque placeholder et aria-label du HTML est traduit', () => {
   assert.ok(i18nSource.includes('data-i18n-content'), 'applyStaticI18n doit traduire la meta description via data-i18n-content');
   assert.ok(i18nSource.includes('hasStoredLanguage'), 'i18n.js doit exposer hasStoredLanguage');
 });
+
+test('i18n : tous les liens de l’écran d’authentification sont traduits', () => {
+  // Régression prod du 2026-12-09 : sur la page « Mot de passe oublié »
+  // en anglais, le lien « Utiliser mon code de récupération » restait
+  // en français parce que setMode() mettait à jour toggleAuth et
+  // toggleReset mais jamais toggleRecovery, qui gardait son texte
+  // français codé en dur dans le HTML.
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const appSource = readFileSync(path.join(root, '../public/app.js'), 'utf8');
+  const start = appSource.indexOf('function setMode');
+  const end = appSource.indexOf("$('toggleAuth').addEventListener", start);
+  assert.ok(start !== -1 && end !== -1, 'setMode introuvable dans app.js');
+  const body = appSource.slice(start, end);
+  for (const [id, key] of [
+    ['toggleAuth', 'auth.toLogin'],
+    ['toggleReset', 'auth.forgot'],
+    ['toggleRecovery', 'auth.useRecovery'],
+  ]) {
+    const line = body.split('\n').find((l) => l.includes(`$('${id}').textContent`));
+    assert.ok(line && line.includes('t('), `setMode doit réécrire le texte de #${id} via t()`);
+    assert.ok(body.includes(key), `setMode doit utiliser la clé ${key} pour #${id}`);
+  }
+  const html = readFileSync(path.join(root, '../public/index.html'), 'utf8');
+  assert.match(html, /id="toggleRecovery"[^>]*data-i18n="auth\.useRecovery"/, '#toggleRecovery doit aussi porter data-i18n="auth.useRecovery"');
+  setFrontLanguage('en');
+  assert.equal(frontT('auth.useRecovery'), 'Use my recovery code');
+  assert.equal(frontT('auth.forgot'), 'Forgot password?');
+  assert.equal(frontT('auth.backToLogin'), 'Back to sign-in');
+  setFrontLanguage('fr');
+  assert.equal(frontT('auth.useRecovery'), 'Utiliser mon code de récupération');
+});
+
+test('i18n : les sélecteurs de langue affichent la langue appliquée au chargement', () => {
+  // Régression prod du 2026-12-09 : après une déconnexion depuis
+  // /admin, l’écran de connexion affichait ses textes en anglais
+  // (langue stockée) mais le sélecteur sur « Français » : les textes
+  // étaient appliqués depuis la langue stockée, sans jamais aligner
+  // la valeur du <select>, qui restait sur sa première option.
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  for (const file of ['../public/app.js', '../public/admin.js']) {
+    const source = readFileSync(path.join(root, file), 'utf8');
+    const helper = source.indexOf('function syncLanguageSelects');
+    assert.ok(helper !== -1, `${file}: helper syncLanguageSelects introuvable`);
+    assert.ok(source.slice(helper, helper + 400).includes('el.value = lang'), `${file}: syncLanguageSelects doit affecter el.value`);
+    // L’alignement doit avoir lieu au chargement, pas seulement dans
+    // applyLanguage (appelée uniquement sur changement ou connexion).
+    assert.ok(source.includes('syncLanguageSelects(getLanguage())'), `${file}: syncLanguageSelects(getLanguage()) doit être appelé à l’initialisation`);
+  }
+});
