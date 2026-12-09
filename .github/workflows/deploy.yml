@@ -1,0 +1,107 @@
+# Intégration continue et déploiement de Notave.
+#
+# Sur chaque push sur main (et sur chaque pull request) : tests.
+# Sur push sur main uniquement, si les tests passent : déploiement
+# automatique sur alwaysdata (SSH + API alwaysdata pour le redémarrage).
+#
+# Secrets GitHub requis (Settings > Secrets and variables > Actions) :
+#   ALWAYSDATA_SSH_KEY : clé privée SSH ed25519 dédiée à la CI (commentaire
+#     « notave-ci »). La clé publique correspondante doit être ajoutée
+#     au compte alwaysdata (panneau : Accès distant > SSH > Clés).
+#   ALWAYSDATA_API_KEY : clé API alwaysdata du compte « notave »
+#     (panneau : Profil > Clés API), utilisée pour redémarrer le site.
+#   DATABASE_URL (optionnel) : URL PostgreSQL de production, pour appliquer
+#     les migrations pendant le déploiement. Sans ce secret, les migrations
+#     sont ignorées (le déploiement continue) et doivent être appliquées
+#     à la main en SSH.
+#
+# Le déploiement est ignoré tant que les deux secrets obligatoires ne sont
+# pas configurés. Une fois les secrets en place, on peut aussi déclencher
+# un déploiement à la main depuis l'onglet Actions (workflow_dispatch).
+
+name: Notave CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notave-deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: application-de-prise-de-notes
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: application-de-prise-de-notes/package-lock.json
+      - name: Installer les dépendances
+        run: npm ci
+      - name: Vérifier la syntaxe
+        run: npm run test:syntax
+      - name: Lancer les tests
+        run: npm test
+
+  deploy:
+    name: Déployer sur alwaysdata
+    needs: test
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && secrets.ALWAYSDATA_SSH_KEY != ''
+      && secrets.ALWAYSDATA_API_KEY != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mettre à jour le code et les dépendances
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        with:
+          host: ssh-notave.alwaysdata.net
+          username: notave
+          key: ${{ secrets.ALWAYSDATA_SSH_KEY }}
+          envs: DATABASE_URL
+          script: |
+            set -e
+            cd ~/octave-projets
+            git pull --ff-only
+            cd application-de-prise-de-notes
+            npm ci --omit=dev
+            if [ -n "$DATABASE_URL" ]; then
+              npm run migrate
+            else
+              echo "DATABASE_URL non définie : migrations ignorées, à appliquer à la main si besoin."
+            fi
+
+      - name: Redémarrer le site via l'API alwaysdata
+        env:
+          ALWAYSDATA_API_KEY: ${{ secrets.ALWAYSDATA_API_KEY }}
+        run: |
+          curl -fsS -X POST --basic \
+            --user "$ALWAYSDATA_API_KEY account=notave:" \
+            https://api.alwaysdata.com/v1/site/1120172/restart/
+
+      - name: Attendre que le site soit en bonne santé
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS https://notave.alwaysdata.net/api/health | grep -q '"ok":true'; then
+              echo "Site en bonne santé."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Le site n'est pas revenu en bonne santé après 5 minutes."
+          exit 1
