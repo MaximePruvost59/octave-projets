@@ -15,9 +15,12 @@
 #     sont ignorées (le déploiement continue) et doivent être appliquées
 #     à la main en SSH.
 #
-# Le déploiement est ignoré tant que les deux secrets obligatoires ne sont
-# pas configurés. Une fois les secrets en place, on peut aussi déclencher
-# un déploiement à la main depuis l'onglet Actions (workflow_dispatch).
+# Les deux secrets obligatoires (ALWAYSDATA_SSH_KEY, ALWAYSDATA_API_KEY)
+# doivent être configurés, sinon le job de déploiement échoue sur
+# l’étape SSH / API. (Le contexte `secrets` n’est pas autorisé dans un
+# `if` de job, donc ce test ne peut pas être fait ici.)
+# Une fois les secrets en place, on peut aussi déclencher
+# un déploiement à la main depuis l’onglet Actions (workflow_dispatch).
 
 name: Notave CI/CD
 
@@ -61,8 +64,6 @@ jobs:
     needs: test
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && secrets.ALWAYSDATA_SSH_KEY != ''
-      && secrets.ALWAYSDATA_API_KEY != ''
     runs-on: ubuntu-latest
     steps:
       - name: Mettre à jour le code et les dépendances
