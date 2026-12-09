@@ -170,8 +170,8 @@ visite le relancer : le site s’arrête après ~30 minutes d’inactivité).
 
 ## 8. Intégration continue (GitHub Actions)
 
-Le workflow `.github/workflows/deploy.yml` tourne à chaque push sur
-`main` (et sur chaque pull request) :
+En place depuis le 2026-12-09. Le workflow `.github/workflows/deploy.yml`
+tourne à chaque push sur `main` (et sur chaque pull request) :
 
 1. **Tests** : `npm ci`, `npm run test:syntax`, `npm test` (Node 24,
    PostgreSQL embarqué pour les tests d’intégration).
