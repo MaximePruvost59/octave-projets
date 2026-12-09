@@ -1,0 +1,1217 @@
+openapi: 3.0.3
+info:
+  title: Notave API
+  version: 1.0.0
+  description: |
+    API REST de Notave (note + Octave), l'application de prise de notes.
+    Base : https://notave.alwaysdata.net
+    Cette spécification est servie par le serveur lui-même sur `/openapi.yaml`.
+
+    Authentification : session serveur, cookie `sid` (httpOnly, SameSite=Lax,
+    Secure en production). Toutes les routes sauf `GET /api/health` exigent
+    une session ; les routes `/api/admin/*` exigent le rôle `admin`.
+    Les erreurs sont renvoyées en JSON : `{ "error": "<message>" }`,
+    dans la langue du compte (fr/en) quand elle est connue.
+servers:
+  - url: https://notave.alwaysdata.net
+    description: Production (alwaysdata)
+  - url: http://localhost:3000
+    description: Développement local
+tags:
+  - name: Santé
+  - name: Authentification
+  - name: Compte
+  - name: Notes
+  - name: Corbeille
+  - name: Partage
+  - name: Admin
+paths:
+  /api/health:
+    get:
+      tags: [Santé]
+      summary: Santé du serveur
+      description: Vérifie que le serveur répond et que la base est joignable. Pas d'authentification.
+      operationId: getHealth
+      responses:
+        '200':
+          description: Serveur en bonne santé.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+        '500':
+          description: Erreur interne (base injoignable).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/register:
+    post:
+      tags: [Authentification]
+      summary: Créer un compte
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  minLength: 3
+                  maxLength: 40
+                password:
+                  type: string
+                  minLength: 8
+                email:
+                  type: string
+                  format: email
+                  description: Optionnel. Nécessaire pour le reset par e-mail.
+                language:
+                  type: string
+                  enum: [fr, en]
+                  default: fr
+      responses:
+        '201':
+          description: Compte créé, session ouverte. Le code de récupération n'est affiché qu'ici, une seule fois.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+                  recoveryCode:
+                    type: string
+                    example: ABCDE-FGHIJ-KLMNO-PQRST
+        '400':
+          description: Données invalides.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Nom d'utilisateur ou e-mail déjà pris.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Trop de tentatives.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/login:
+    post:
+      tags: [Authentification]
+      summary: Se connecter
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Connecté, cookie de session posé.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+        '401':
+          description: Identifiants invalides.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Compte désactivé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Trop de tentatives.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/logout:
+    post:
+      tags: [Authentification]
+      summary: Se déconnecter
+      operationId: logout
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Session fermée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+
+  /api/auth/config:
+    get:
+      tags: [Authentification]
+      summary: Configuration du reset par e-mail
+      operationId: getAuthConfig
+      responses:
+        '200':
+          description: Indique si le reset par e-mail est disponible (SMTP configuré).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  emailResetAvailable:
+                    type: boolean
+
+  /api/auth/forgot-password:
+    post:
+      tags: [Authentification]
+      summary: Demander le lien de reset par e-mail
+      description: |
+        Réponse toujours neutre, que le compte existe ou non, pour ne pas
+        révéler l'existence d'un compte. Le lien est valable 30 minutes,
+        usage unique. L'e-mail est envoyé dans la langue du compte.
+      operationId: forgotPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier]
+              properties:
+                identifier:
+                  type: string
+                  description: Nom d'utilisateur ou adresse e-mail.
+      responses:
+        '200':
+          description: Message neutre de confirmation.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Si un compte correspond et possède une adresse e-mail, un lien de réinitialisation vient d'être envoyé.
+
+  /api/auth/reset-password-token:
+    post:
+      tags: [Authentification]
+      summary: Réinitialiser avec le lien e-mail
+      operationId: resetPasswordWithToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token:
+                  type: string
+                  description: Jeton reçu dans l'e-mail (paramètre de /reset-password).
+                newPassword:
+                  type: string
+                  minLength: 8
+      responses:
+        '200':
+          description: Mot de passe changé, toutes les sessions fermées.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+        '400':
+          description: Jeton invalide, expiré ou déjà utilisé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/reset-password:
+    post:
+      tags: [Authentification]
+      summary: Réinitialiser avec le code de récupération
+      description: Le code est régénéré après usage ; toutes les sessions sont fermées.
+      operationId: resetPasswordWithCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, recoveryCode, newPassword]
+              properties:
+                username:
+                  type: string
+                recoveryCode:
+                  type: string
+                newPassword:
+                  type: string
+                  minLength: 8
+      responses:
+        '200':
+          description: Mot de passe changé, nouveau code de récupération renvoyé (à noter).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  recoveryCode:
+                    type: string
+        '401':
+          description: Code invalide.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Compte désactivé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/change-password:
+    post:
+      tags: [Authentification]
+      summary: Changer son mot de passe (connecté)
+      operationId: changePassword
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                newPassword:
+                  type: string
+                  minLength: 8
+      responses:
+        '200':
+          description: Mot de passe changé, autres sessions fermées.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+        '401':
+          description: Mot de passe actuel incorrect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/change-email:
+    post:
+      tags: [Authentification]
+      summary: Changer son e-mail (connecté)
+      description: E-mail unique (insensible à la casse). Peut être retiré en envoyant une chaîne vide.
+      operationId: changeEmail
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        '200':
+          description: E-mail mis à jour.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+        '401':
+          description: Mot de passe incorrect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: E-mail déjà utilisé par un autre compte.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/recovery-code:
+    post:
+      tags: [Authentification]
+      summary: Régénérer son code de récupération (connecté)
+      operationId: regenerateRecoveryCode
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Nouveau code renvoyé, à noter en lieu sûr (affiché une seule fois).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recoveryCode:
+                    type: string
+        '401':
+          description: Mot de passe incorrect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/language:
+    post:
+      tags: [Authentification]
+      summary: Changer sa langue (connecté)
+      operationId: setLanguage
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [language]
+              properties:
+                language:
+                  type: string
+                  enum: [fr, en]
+      responses:
+        '200':
+          description: Langue enregistrée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+        '400':
+          description: Langue invalide.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/me:
+    get:
+      tags: [Compte]
+      summary: Infos du compte connecté
+      operationId: getMe
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Compte connecté.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+        '401':
+          description: Non connecté.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/notes:
+    get:
+      tags: [Notes]
+      summary: Lister mes notes
+      description: |
+        Notes propres et partagées avec moi (corbeille exclue).
+        Paramètres de recherche : `q` (texte, insensible aux accents et à la casse),
+        `tag` (étiquette, minuscules).
+      operationId: listNotes
+      security:
+        - session: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: tag
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Liste des notes, séparées en propres et partagées.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mine:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Note'
+                  shared:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Note'
+        '401':
+          description: Non connecté.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags: [Notes]
+      summary: Créer une note
+      operationId: createNote
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteInput'
+      responses:
+        '201':
+          description: Note créée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  note:
+                    $ref: '#/components/schemas/Note'
+        '400':
+          description: Données invalides.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/notes/export:
+    get:
+      tags: [Notes]
+      summary: Exporter mes notes
+      description: Notes propres et partagées, corbeille exclue.
+      operationId: exportNotes
+      security:
+        - session: []
+      parameters:
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [md, json]
+            default: md
+      responses:
+        '200':
+          description: Fichier d'export (Markdown ou JSON).
+          content:
+            text/markdown:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: object
+        '401':
+          description: Non connecté.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/notes/{id}:
+    patch:
+      tags: [Notes]
+      summary: Modifier une note
+      description: Propriétaire ou destinataire d'un partage. Les sauvegardes rapprochées (60 s) sont regroupées dans l'historique.
+      operationId: updateNote
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteInput'
+      responses:
+        '200':
+          description: Note mise à jour.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  note:
+                    $ref: '#/components/schemas/Note'
+        '403':
+          description: Pas d'accès à cette note.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Note introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Notes]
+      summary: Mettre une note à la corbeille
+      description: Suppression douce, propriétaire uniquement. La note reste 30 jours en corbeille.
+      operationId: trashNote
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+      responses:
+        '200':
+          description: Note déplacée dans la corbeille.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  trashed:
+                    type: boolean
+                    example: true
+        '403':
+          description: Pas le propriétaire.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Note introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/notes/{id}/versions:
+    get:
+      tags: [Notes]
+      summary: Historique des versions d'une note
+      description: Les 20 dernières versions.
+      operationId: listNoteVersions
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+      responses:
+        '200':
+          description: Versions de la note.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  versions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NoteVersion'
+        '403':
+          description: Pas d'accès à cette note.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/notes/{id}/versions/{versionId}/restore:
+    post:
+      tags: [Notes]
+      summary: Restaurer une version
+      description: La restauration est elle-même une version, donc réversible.
+      operationId: restoreNoteVersion
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Version restaurée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  note:
+                    $ref: '#/components/schemas/Note'
+        '404':
+          description: Note ou version introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/notes/{id}/restore:
+    post:
+      tags: [Corbeille]
+      summary: Restaurer une note de la corbeille
+      operationId: restoreTrashedNote
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+      responses:
+        '200':
+          description: Note restaurée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  note:
+                    $ref: '#/components/schemas/Note'
+        '404':
+          description: Note introuvable dans la corbeille.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/notes/{id}/permanent:
+    delete:
+      tags: [Corbeille]
+      summary: Supprimer définitivement une note
+      operationId: deleteNotePermanently
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+      responses:
+        '200':
+          description: Note supprimée définitivement.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+        '404':
+          description: Note introuvable dans la corbeille.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/trash:
+    get:
+      tags: [Corbeille]
+      summary: Lister la corbeille
+      description: Les notes de plus de 30 jours sont purgées automatiquement à cette occasion.
+      operationId: listTrash
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Notes supprimées.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Note'
+        '401':
+          description: Non connecté.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/tags:
+    get:
+      tags: [Notes]
+      summary: Lister mes étiquettes
+      operationId: listTags
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Étiquettes (minuscules).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tags:
+                    type: array
+                    items:
+                      type: string
+
+  /api/users:
+    get:
+      tags: [Partage]
+      summary: Rechercher un utilisateur à qui partager
+      description: |
+        Renvoie une liste vide si `q` est absent ou fait moins de 2 caractères.
+        8 résultats maximum, l'utilisateur courant et les comptes désactivés exclus.
+      operationId: searchUsers
+      security:
+        - session: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 2
+      responses:
+        '200':
+          description: Utilisateurs correspondants.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        username:
+                          type: string
+
+  /api/notes/{id}/shares:
+    post:
+      tags: [Partage]
+      summary: Partager une note avec un utilisateur
+      operationId: shareNote
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId:
+                  type: integer
+      responses:
+        '201':
+          description: Note partagée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+        '403':
+          description: Pas le propriétaire.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Note ou utilisateur introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/notes/{id}/shares/{userId}:
+    delete:
+      tags: [Partage]
+      summary: Retirer un destinataire d'un partage
+      operationId: unshareNote
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Partage retiré.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+
+  /api/notes/{id}/shares/me:
+    delete:
+      tags: [Partage]
+      summary: Quitter un partage reçu
+      operationId: leaveShare
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+      responses:
+        '200':
+          description: Partage quitté.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      summary: Lister les utilisateurs
+      operationId: listAdminUsers
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Utilisateurs avec rôle, statut, nombre de notes et partages.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminUser'
+        '401':
+          description: Non connecté.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Pas le rôle administrateur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/users/{id}:
+    patch:
+      tags: [Admin]
+      summary: Désactiver ou réactiver un compte
+      description: Un admin ne peut pas se désactiver lui-même.
+      operationId: updateAdminUser
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                disabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Compte mis à jour.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/AdminUser'
+        '403':
+          description: Action interdite (pas admin, ou sur soi-même).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Admin]
+      summary: Supprimer un compte
+      description: Suppression en cascade (notes, partages, sessions). Un admin ne peut pas se supprimer lui-même.
+      operationId: deleteAdminUser
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: Compte supprimé.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+        '403':
+          description: Action interdite.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/users/{id}/reset-password:
+    post:
+      tags: [Admin]
+      summary: Mot de passe temporaire ou nouveau code de récupération
+      description: La valeur générée n'est affichée qu'une seule fois dans la réponse.
+      operationId: adminResetUserPassword
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode:
+                  type: string
+                  enum: [temporary-password, recovery-code]
+                  description: Par défaut, recovery-code.
+      responses:
+        '200':
+          description: Secret généré.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  mode:
+                    type: string
+                    enum: [temporary-password, recovery-code]
+                  temporaryPassword:
+                    type: string
+                  recoveryCode:
+                    type: string
+        '403':
+          description: Pas le rôle administrateur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: sid
+      description: Cookie de session posé par POST /api/auth/login ou /api/auth/register.
+  parameters:
+    NoteId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant de la note.
+      schema:
+        type: integer
+    UserId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant de l'utilisateur.
+      schema:
+        type: integer
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Identifiants invalides.
+    PublicUser:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        role:
+          type: string
+          enum: [user, admin]
+        email:
+          type: string
+          format: email
+          nullable: true
+        language:
+          type: string
+          enum: [fr, en]
+    AdminUser:
+      allOf:
+        - $ref: '#/components/schemas/PublicUser'
+        - type: object
+          properties:
+            disabled:
+              type: boolean
+            noteCount:
+              type: integer
+            sharesGiven:
+              type: integer
+            sharesReceived:
+              type: integer
+            createdAt:
+              type: string
+              format: date-time
+    Note:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        content:
+          type: string
+        pinned:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+        owner:
+          type: string
+          description: Nom d'utilisateur du propriétaire.
+        sharedWith:
+          type: array
+          items:
+            type: string
+          description: Noms d'utilisateur des destinataires du partage.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+    NoteInput:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 120
+        content:
+          type: string
+        pinned:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+          maxItems: 10
+          description: Étiquettes normalisées en minuscules.
+    NoteVersion:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time

@@ -735,6 +735,16 @@ test('page /admin servie', async () => {
   assert.match(await res.text(), /Administration/);
 });
 
+test('spec OpenAPI servie sur /openapi.yaml', async () => {
+  const res = await fetch(`${base}/openapi.yaml`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /yaml/);
+  const text = await res.text();
+  assert.match(text, /^openapi: 3\.0\.3/m);
+  assert.match(text, /\/api\/health/);
+  assert.match(text, /\/api\/notes\/\{id\}\/shares/);
+});
+
 async function registerUser(name) {
   const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
   assert.equal(reg.status, 201, JSON.stringify(reg.data));
