@@ -199,6 +199,12 @@ déploiement échoue (le contexte `secrets` n’est pas autorisé dans un
 Un déclenchement manuel (workflow_dispatch) lance les tests mais pas
 le déploiement : le job de déploiement exige un événement `push`.
 
+Dépannage : si le redémarrage échoue en 401, la valeur de
+`ALWAYSDATA_API_KEY` est rejetée. GitHub ne permet pas de relire un
+secret, donc la seule vérification possible est de recopier le jeton
+depuis le panneau alwaysdata (Profil > Clés API) dans le secret, sans
+espace ni retour à la ligne en trop.
+
 ## Si le gratuit ne suffit plus
 
 Le **Plus** (à partir de 5 € HT/mois, 50 Go, 1 Go de RAM, 1 CPU)
