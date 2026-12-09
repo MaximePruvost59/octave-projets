@@ -85,7 +85,11 @@ before(async () => {
   pgDir = await mkdtemp(path.join(tmpdir(), 'notes-pg-'));
   pg = new EmbeddedPostgres({
     databaseDir: pgDir, user: 'notes', password: 'notes-test', port: pgPort, persistent: false,
-    createPostgresUser: true,
+    // Créer l'utilisateur « postgres » dédié n'est nécessaire que quand
+    // les tests tournent en root (PostgreSQL refuse de tourner en root).
+    // Sur un runner CI non-root, le groupe « postgres » existe déjà
+    // dans l'image Ubuntu et `groupadd postgres` échoue (code 9).
+    createPostgresUser: process.getuid?.() === 0,
   });
   await pg.initialise();
   await pg.start();
