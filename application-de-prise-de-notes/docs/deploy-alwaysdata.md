@@ -193,10 +193,11 @@ Actions) :
   appliquer les migrations pendant le déploiement. Sans ce secret, les
   migrations sont ignorées et doivent être appliquées à la main en SSH.
 
-Tant que les deux secrets obligatoires ne sont pas configurés, le job
-de déploiement est ignoré (les tests tournent quand même). Une fois les
-secrets en place, on peut aussi déclencher un déploiement à la main
-depuis l’onglet Actions du dépôt (workflow_dispatch).
+Les deux secrets obligatoires doivent être configurés, sinon le job de
+déploiement échoue (le contexte `secrets` n’est pas autorisé dans un
+`if` de job, donc ce test ne peut pas être fait dans le workflow).
+Un déclenchement manuel (workflow_dispatch) lance les tests mais pas
+le déploiement : le job de déploiement exige un événement `push`.
 
 ## Si le gratuit ne suffit plus
 
