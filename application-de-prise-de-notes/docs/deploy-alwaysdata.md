@@ -168,6 +168,36 @@ npm run migrate
 Puis redémarre le site depuis le panneau (ou laisse la prochaine
 visite le relancer : le site s’arrête après ~30 minutes d’inactivité).
 
+## 8. Intégration continue (GitHub Actions)
+
+Le workflow `.github/workflows/deploy.yml` tourne à chaque push sur
+`main` (et sur chaque pull request) :
+
+1. **Tests** : `npm ci`, `npm run test:syntax`, `npm test` (Node 24,
+   PostgreSQL embarqué pour les tests d’intégration).
+2. **Déploiement** (push sur `main` uniquement, si les tests passent) :
+   connexion SSH au compte alwaysdata, `git pull`, `npm ci --omit=dev`,
+   migrations si `DATABASE_URL` est configurée, redémarrage du site
+   via l’API alwaysdata (`POST /v1/site/1120172/restart/`), puis
+   vérification de `/api/health` pendant 5 minutes.
+
+Secrets GitHub requis (dépôt > Settings > Secrets and variables >
+Actions) :
+
+- `ALWAYSDATA_SSH_KEY` : clé privée SSH ed25519 dédiée à la CI
+  (commentaire `notave-ci`). La clé publique correspondante doit être
+  ajoutée au compte alwaysdata (panneau : Accès distant > SSH > Clés).
+- `ALWAYSDATA_API_KEY` : clé API alwaysdata du compte `notave`
+  (panneau : Profil > Clés API), utilisée pour redémarrer le site.
+- `DATABASE_URL` (optionnel) : URL PostgreSQL de production, pour
+  appliquer les migrations pendant le déploiement. Sans ce secret, les
+  migrations sont ignorées et doivent être appliquées à la main en SSH.
+
+Tant que les deux secrets obligatoires ne sont pas configurés, le job
+de déploiement est ignoré (les tests tournent quand même). Une fois les
+secrets en place, on peut aussi déclencher un déploiement à la main
+depuis l’onglet Actions du dépôt (workflow_dispatch).
+
 ## Si le gratuit ne suffit plus
 
 Le **Plus** (à partir de 5 € HT/mois, 50 Go, 1 Go de RAM, 1 CPU)
