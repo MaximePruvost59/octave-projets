@@ -104,16 +104,27 @@ function actionButton(label, className, handler) {
   return btn;
 }
 
-function iconAction(label, symbol, handler, disabled = false) {
+function iconAction(label, symbol, handler, disabled = false, isHtml = false) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'icon-action';
-  btn.textContent = symbol;
+  if (isHtml) btn.innerHTML = symbol;
+  else btn.textContent = symbol;
   btn.title = label;
   btn.setAttribute('aria-label', label);
   btn.disabled = disabled;
   btn.addEventListener('click', handler);
   return btn;
+}
+
+// Icône poubelle (suppression du compte) : même tracé que dans le
+// reste de l’appli, en SVG inline pour un rendu stable.
+const TRASH_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg>';
+
+// Recherche insensible aux accents et à la casse, sur le nom et
+// l’e-mail (comme la recherche de notes de l’appli).
+function fold(text) {
+  return (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
 function renderStats() {
@@ -123,39 +134,76 @@ function renderStats() {
   $('statShares').textContent = String(users.reduce((sum, u) => sum + u.sharesGiven, 0));
 }
 
+// Liste des utilisateurs en lignes-cartes (maquette) : avatar,
+// identité, compteurs, badge de rôle, actions à droite — plus de
+// tableau. Ordre des actions : promouvoir/rétrograder,
+// désactiver, nouveau code, mot de passe temporaire, enveloppe,
+// poubelle.
 function renderUsers() {
   renderStats();
-  const q = $('search').value.trim().toLowerCase();
-  const rows = users.filter((u) => u.username.toLowerCase().includes(q));
-  $('usersBody').replaceChildren(...rows.map((user) => {
-    const tr = document.createElement('tr');
-    const userCell = document.createElement('td');
-    const userWrap = document.createElement('div');
-    userWrap.className = 'user-cell';
+  const q = fold($('search').value.trim());
+  const rows = users.filter((u) => !q || fold(u.username).includes(q) || fold(u.email).includes(q));
+  $('noUsers').classList.toggle('hidden', rows.length > 0);
+  $('usersList').replaceChildren(...rows.map((user) => {
+    const isSelf = me && user.id === me.id;
+    const row = document.createElement('div');
+    row.className = 'admin-row';
+    if (user.disabled) row.classList.add('disabled');
+
     const avatar = document.createElement('span');
     avatar.className = 'avatar';
     avatar.textContent = user.username.charAt(0).toUpperCase();
+    row.append(avatar);
+
+    const who = document.createElement('div');
+    who.className = 'who';
+    const nameRow = document.createElement('div');
+    nameRow.className = 'name-row';
     const name = document.createElement('span');
-    name.textContent = user.username + (me && user.id === me.id ? t('admin.you') : '');
-    userWrap.append(avatar, name);
-    userCell.append(userWrap);
-    tr.append(userCell);
-    const cells = [
-      user.role === 'admin' ? t('admin.roleAdmin') : t('admin.roleUser'),
-      user.disabled ? t('admin.disabled') : t('admin.active'),
-      String(user.notesCount),
-      String(user.sharesReceived),
-      String(user.sharesGiven),
-      new Date(user.createdAt).toLocaleDateString(localeFor(getLanguage())),
-    ];
-    for (const text of cells) {
-      const td = document.createElement('td');
-      td.textContent = text;
-      tr.append(td);
+    name.textContent = user.username;
+    nameRow.append(name);
+    if (isSelf) {
+      const you = document.createElement('span');
+      you.className = 'pill you';
+      you.textContent = t('admin.you');
+      nameRow.append(you);
     }
-    const isSelf = me && user.id === me.id;
-    const actions = document.createElement('td');
-    actions.className = 'actions';
+    if (user.disabled) {
+      const off = document.createElement('span');
+      off.className = 'pill disabled';
+      off.textContent = t('admin.disabled');
+      nameRow.append(off);
+    }
+    const sub = document.createElement('div');
+    sub.className = 'sub';
+    const since = t('admin.memberSince', { date: new Date(user.createdAt).toLocaleDateString(localeFor(getLanguage())) });
+    sub.textContent = user.email ? `${user.email} · ${since}` : since;
+    who.append(nameRow, sub);
+    row.append(who);
+
+    const nums = document.createElement('div');
+    nums.className = 'nums';
+    for (const [value, label] of [[user.notesCount, t('admin.notesLabel')], [user.sharesGiven, t('admin.sharesLabel')]]) {
+      const num = document.createElement('div');
+      num.className = 'num';
+      const numValue = document.createElement('div');
+      numValue.className = 'num-value';
+      numValue.textContent = String(value);
+      const numLabel = document.createElement('div');
+      numLabel.className = 'num-label';
+      numLabel.textContent = label;
+      num.append(numValue, numLabel);
+      nums.append(num);
+    }
+    row.append(nums);
+
+    const badge = document.createElement('span');
+    badge.className = 'role-badge' + (user.role === 'admin' ? ' admin' : '');
+    badge.textContent = user.role === 'admin' ? t('admin.roleAdmin') : t('admin.roleUser');
+    row.append(badge);
+
+    const actions = document.createElement('div');
+    actions.className = 'acts';
     actions.append(
       actionButton(user.role === 'admin' ? t('admin.demote') : t('admin.promote'), '', () => act(async () => {
         if (isSelf) return;
@@ -164,45 +212,47 @@ function renderUsers() {
           method: 'PATCH', body: JSON.stringify({ role: user.role === 'admin' ? 'user' : 'admin' }),
         });
       })),
-      // Icône enveloppe conservée pour le renvoi d’e-mail de
-      // réinitialisation (comme dans le prototype).
-      iconAction(t('admin.resetEmail'), '✉', () => act(async () => {
-        await api(`/api/admin/users/${user.id}/reset-email`, { method: 'POST', body: '{}' });
-        showToast(t('admin.resetEmailSent', { username: user.username }));
-      })),
-      actionButton(user.disabled ? t('admin.enable') : t('admin.disable'), '', () => act(async () => {
+      actionButton(user.disabled ? t('admin.enable') : t('admin.disable'), 'outlined', () => act(async () => {
+        if (isSelf) return;
         if (!user.disabled && !confirm(t('admin.confirmDisable', { username: user.username }))) return;
         await api(`/api/admin/users/${user.id}`, {
           method: 'PATCH', body: JSON.stringify({ disabled: !user.disabled }),
         });
       })),
-      actionButton(t('admin.newRecovery'), '', () => act(async () => {
+      actionButton(t('admin.newRecovery'), 'outlined', () => act(async () => {
         const data = await api(`/api/admin/users/${user.id}/reset-password`, {
           method: 'POST', body: JSON.stringify({ mode: 'recovery-code' }),
         });
         showSecret(t('admin.secretTitleRecovery', { username: user.username }), data.recoveryCode);
       })),
-      actionButton(t('admin.tempPassword'), '', () => act(async () => {
+      actionButton(t('admin.tempPassword'), 'outlined', () => act(async () => {
         if (!confirm(t('admin.confirmTempPassword', { username: user.username }))) return;
         const data = await api(`/api/admin/users/${user.id}/reset-password`, {
           method: 'POST', body: JSON.stringify({ mode: 'temporary-password' }),
         });
         showSecret(t('admin.secretTitleTemp', { username: user.username }), data.temporaryPassword);
       })),
-      actionButton(t('admin.delete'), 'danger', () => act(async () => {
+      // Icône enveloppe conservée pour le renvoi d’e-mail de
+      // réinitialisation (comme dans le prototype).
+      iconAction(t('admin.resetEmail'), '✉', () => act(async () => {
+        await api(`/api/admin/users/${user.id}/reset-email`, { method: 'POST', body: '{}' });
+        showToast(t('admin.resetEmailSent', { username: user.username }));
+      })),
+      iconAction(t('admin.delete'), TRASH_SVG, () => act(async () => {
+        if (isSelf) return;
         if (!confirm(t('admin.confirmDelete', { username: user.username }))) return;
         await api(`/api/admin/users/${user.id}`, { method: 'DELETE' });
-      })),
+      }), false, true),
     );
     // Protection du compte propre : ni rétrogradation, ni
     // désactivation, ni suppression de soi-même.
     if (isSelf) {
       actions.children[0].disabled = true;
-      actions.children[2].disabled = true;
+      actions.children[1].disabled = true;
       actions.children[5].disabled = true;
     }
-    tr.append(actions);
-    return tr;
+    row.append(actions);
+    return row;
   }));
 }
 

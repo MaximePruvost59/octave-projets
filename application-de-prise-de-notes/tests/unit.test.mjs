@@ -348,13 +348,13 @@ test('i18n front : parité des clés fr/en, aucune clé manquante', () => {
   assert.deepEqual(enKeys, frKeys);
   assert.ok(frKeys.length > 80, `clés front: ${frKeys.length}`);
   // Certains mots s’écrivent pareil dans les deux langues (noms propres,
-  // « Admin », « Notes », « Sessions », « Auto », « Pastel », format du
+  // « Notes », « Sessions », « Auto », « Pastel », format du
   // code de récupération). Idem pour des noms de couleurs (Violet,
   // Orange, Turquoise, Indigo), le mot « code » et le schéma d’URL
   // « https:// ».
   const identicalAllowed = new Set([
     'app.admin', 'auth.recoveryPlaceholder', 'admin.title', 'admin.heading',
-    'admin.colNotes', 'admin.colActions', 'admin.roleAdmin',
+    'admin.notesLabel',
     'color.violet', 'color.orange', 'color.turquoise', 'color.indigo',
     'color.pastel', 'nav.notes', 'nav.admin', 'settings.sessions',
     'settings.themeAuto', 'editor.mdCodeText', 'editor.mdLinkUrl', 'editor.mdLabel',
@@ -965,11 +965,30 @@ test('admin : coquille Material 3, rail et ancrage profond', () => {
   assert.doesNotMatch(adminHtml, /sessionBox/);
   assert.doesNotMatch(adminHtml, /currentUser/);
   assert.doesNotMatch(adminHtml, /admin\.myNotes/);
-  // Contenu conservé : stats, filtre, tableau, dialogue de secret.
+  // Contenu conservé : stats, filtre, cartes, dialogue de secret.
   assert.match(adminHtml, /id="adminView"/);
-  assert.match(adminHtml, /id="usersBody"/);
+  assert.match(adminHtml, /id="usersList"/);
+  assert.match(adminHtml, /id="noUsers"/);
+  assert.match(adminHtml, /class="mini-search"/);
+  assert.match(adminHtml, /admin\.searchPlaceholder/);
+  assert.match(adminHtml, /admin\.noResults/);
   assert.match(adminHtml, /id="secretDialog"/);
+  // Présentation en lignes-cartes (maquette), plus de tableau.
+  assert.doesNotMatch(adminHtml, /<table/);
+  assert.doesNotMatch(adminHtml, /usersBody/);
+  assert.doesNotMatch(adminHtml, /table-wrap/);
   const adminJs = readFileSync(path.join(root, '../public/admin.js'), 'utf8');
+  assert.match(adminJs, /admin-row/);
+  assert.match(adminJs, /role-badge/);
+  assert.match(adminJs, /admin\.memberSince/);
+  assert.match(adminJs, /admin\.notesLabel/);
+  assert.match(adminJs, /admin\.sharesLabel/);
+  // Recherche insensible aux accents sur nom + e-mail.
+  assert.match(adminJs, /normalize\('NFD'\)/);
+  // Actions conservées, dans l’ordre de la maquette.
+  for (const key of ['admin.promote', 'admin.disable', 'admin.newRecovery', 'admin.tempPassword', 'admin.resetEmail', 'admin.delete']) {
+    assert.ok(adminJs.includes(key), `action manquante: ${key}`);
+  }
   assert.match(adminJs, /adminShell/);
   assert.match(adminJs, /classList\.add\('authed'\)/);
   assert.match(adminJs, /railAvatar/);
@@ -977,6 +996,32 @@ test('admin : coquille Material 3, rail et ancrage profond', () => {
   const app = readFileSync(path.join(root, '../public/app.js'), 'utf8');
   assert.match(app, /location\.hash/);
   assert.match(app, /history\.replaceState/);
+});
+
+// Admin : présentation en lignes-cartes (maquette) — statistiques,
+// recherche en pilule, cartes par compte avec compteurs et badge.
+test('admin : lignes-cartes de la maquette, pas de tableau', () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const css = readFileSync(path.join(root, '../public/styles.css'), 'utf8');
+  assert.doesNotMatch(css, /\.table-wrap/);
+  assert.doesNotMatch(css, /^\s*table\s*\{/m);
+  assert.match(css, /\.admin-list\s*\{[^}]*flex-direction:\s*column/);
+  assert.match(css, /\.admin-row\s*\{[^}]*border-radius:\s*20px/);
+  assert.match(css, /\.admin-row\s*\{[^}]*surface-container-lowest/);
+  assert.match(css, /\.mini-search\s*\{[^}]*border-radius:\s*999px/);
+  assert.match(css, /\.mini-search\s*\{[^}]*height:\s*48px/);
+  assert.match(css, /\.role-badge\.admin\s*\{[^}]*primary-container/);
+  assert.match(css, /\.btn\.outlined/);
+  assert.match(css, /\.btn:disabled\s*\{[^}]*opacity:\s*\.45/);
+  // Statistiques de la maquette : chiffre 1,6 rem, fond lowest.
+  assert.match(css, /\.stat-card\s*\{[^}]*surface-container-lowest/);
+  assert.match(css, /\.stat-card \.stat-value\s*\{[^}]*font-size:\s*1\.6rem/);
+  // Chaînes de la maquette : badge « Administrateur », recherche.
+  assert.equal(FRONT_STRINGS.fr['admin.roleAdmin'], 'Administrateur');
+  assert.equal(FRONT_STRINGS.en['admin.roleAdmin'], 'Administrator');
+  assert.equal(FRONT_STRINGS.fr['admin.searchPlaceholder'], 'Rechercher un utilisateur…');
+  assert.equal(FRONT_STRINGS.en['admin.searchPlaceholder'], 'Search for a user…');
+  assert.equal(FRONT_STRINGS.fr['admin.you'], 'Vous');
 });
 
 // Coquille : les libellés du rail tiennent dans la barre étroite
