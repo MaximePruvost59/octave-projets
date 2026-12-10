@@ -73,7 +73,7 @@ test('mailer : non configuré sans SMTP, aucun envoi tenté', async () => {
 
 test('e-mail de notification de partage : FR/EN, objet, lien, expiration', () => {
   const fr = buildShareEmail({
-    sharerUsername: 'alice', recipientUsername: 'bob', noteTitle: 'Recette', appUrl: 'https://notes.exemple.fr/', language: 'fr',
+    sharerUsername: 'alice', recipientUsername: 'bob', noteTitle: 'Recette', appUrl: 'https://notes.exemple.fr/', noteId: 42, language: 'fr',
   });
   assert.equal(fr.subject, 'alice a partagé une note avec vous — Notave');
   assert.match(fr.preheader, /Recette/);
@@ -82,14 +82,24 @@ test('e-mail de notification de partage : FR/EN, objet, lien, expiration', () =>
   assert.match(fr.text, /Partagées avec moi/);
   assert.match(fr.html, /#3d0a13/);
   assert.match(fr.html, />Ouvrir la note<\/a>/);
+  // Le bouton (et le lien texte) mènent au lien profond de la note.
+  assert.ok(fr.text.includes('https://notes.exemple.fr/#/notes/42'));
+  assert.ok(fr.html.includes('https://notes.exemple.fr/#/notes/42'));
   const en = buildShareEmail({
-    sharerUsername: 'alice', recipientUsername: 'bob', noteTitle: 'Recipe', appUrl: 'https://notes.exemple.fr/', language: 'en',
+    sharerUsername: 'alice', recipientUsername: 'bob', noteTitle: 'Recipe', appUrl: 'https://notes.exemple.fr/', noteId: 42, language: 'en',
   });
   assert.equal(en.subject, 'alice shared a note with you — Notave');
   assert.match(en.text, /Hello bob,/);
   assert.match(en.text, /Shared with me/);
   assert.match(en.html, />Open the note<\/a>/);
+  assert.ok(en.text.includes('https://notes.exemple.fr/#/notes/42'));
   assert.doesNotMatch(en.text, /Bonjour|partagé|jours/);
+  // Sans identifiant de note : repli sur la racine, sans slash final.
+  const fallback = buildShareEmail({
+    sharerUsername: 'alice', recipientUsername: 'bob', noteTitle: 'Recette', appUrl: 'https://notes.exemple.fr/', language: 'fr',
+  });
+  assert.ok(fallback.text.includes('https://notes.exemple.fr\n'));
+  assert.ok(fallback.html.includes('href="https://notes.exemple.fr"'));
 });
 
 test('e-mail de reset : objet, préheader, bouton, lien et expiration', () => {
@@ -144,7 +154,7 @@ test('e-mail de reset : salutation sans username', () => {
 
 import { resolveHost } from '../src/config.js';
 import { foldText, matchesSearch, normalizeTag, cleanNote, buildExport } from '../src/notes.js';
-import { renderMarkdown, applyMarkdownAction, markdownActionStates } from '../public/markdown.js';
+import { renderMarkdown, applyMarkdownAction, markdownActionStates, plainTextExcerpt } from '../public/markdown.js';
 import {
   SUPPORTED_COLORS as SERVER_COLORS, COLOR_HEX as SERVER_HEX,
   DEFAULT_COLOR as SERVER_DEFAULT_COLOR, normalizeColor, userColor,
@@ -247,6 +257,38 @@ test('markdown : HTML injecté échappé, bloc de code brut', () => {
   assert.doesNotMatch(html, /<strong>pas gras<\/strong>/);
 });
 
+test('markdown : tableaux rendus avec alignements', () => {
+  const html = renderMarkdown('| Nom | Prix |\n| --- | ---: |\n| Exide | 58 € |\n| Norauto | 110 € |');
+  assert.match(html, /<div class="md-table-wrap"><table>/);
+  assert.match(html, /<th>Nom<\/th>/);
+  assert.match(html, /<th style="text-align:right">Prix<\/th>/);
+  assert.match(html, /<td style="text-align:right">58 €<\/td>/);
+  assert.match(html, /<\/tbody><\/table><\/div>/);
+});
+
+test('markdown : tableau sans séparateur, ou colonnes incohérentes, reste un paragraphe', () => {
+  assert.doesNotMatch(renderMarkdown('| Nom | Prix |\n| Exide | 58 € |'), /<table>/);
+  assert.doesNotMatch(renderMarkdown('| Nom | Prix |\n| --- |\n| Exide | 58 € |'), /<table>/);
+  assert.match(renderMarkdown('| Nom | Prix |\n| --- |\n| Exide | 58 € |'), /<p>/);
+});
+
+test('markdown : cellules de tableau échappées, pipe échappé conservé', () => {
+  const html = renderMarkdown('| A |\n| --- |\n| <script> |\n| a \\| b |');
+  assert.doesNotMatch(html, /<script>/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /<td>a \| b<\/td>/);
+});
+
+test('markdown : extrait en texte brut sans syntaxe', () => {
+  assert.equal(
+    plainTextExcerpt('# Batterie Golf 3\nComparer **Exide** et [Norauto](https://exemple.fr)'),
+    'Batterie Golf 3 Comparer Exide et Norauto',
+  );
+  assert.equal(plainTextExcerpt('- [ ] acheter\n1. vérifier\n> citation'), 'acheter vérifier citation');
+  assert.equal(plainTextExcerpt('| Nom | Prix |\n| --- | --- |\n| Exide | 58 € |'), 'Nom Prix Exide 58 €');
+  assert.equal(plainTextExcerpt(''), '');
+});
+
 import { normalizeLanguage, serverT, acceptLanguage, userLanguage, localeFor } from '../src/i18n.js';
 import { STRINGS as FRONT_STRINGS, t as frontT, setLanguage as setFrontLanguage, normalizeLanguage as frontNormalize } from '../public/i18n.js';
 import { readFileSync } from 'node:fs';
@@ -287,6 +329,7 @@ test('i18n serveur : chaque clé a une traduction fr et en différente', () => {
     'error.cannotDisableSelf', 'error.cannotDeleteSelf', 'error.cannotDeleteLastAdmin', 'error.languageInvalid',
     'error.roleInvalid', 'error.cannotDemoteSelf', 'error.noEmailForReset',
     'error.smtpNotConfigured', 'error.sessionCurrent', 'error.sessionNotFound',
+    'session.device', 'session.browserUnknown', 'session.osUnknown',
     'forgot.neutral', 'export.title', 'export.untitled', 'export.sharedBy', 'export.tags', 'export.updated',
   ]) {
     const fr = serverT('fr', key, { max: 10, date: '2026-12-08', username: 'alice', tags: 'x' });
@@ -358,6 +401,7 @@ test('i18n front : parité des clés fr/en, aucune clé manquante', () => {
     'color.violet', 'color.orange', 'color.turquoise', 'color.indigo',
     'color.pastel', 'nav.notes', 'nav.admin', 'settings.sessions',
     'settings.themeAuto', 'editor.mdCodeText', 'editor.mdLinkUrl', 'editor.mdLabel',
+    'notes.totalOne', 'notes.totalOther',
   ]);
   for (const key of frKeys) {
     if (!identicalAllowed.has(key)) assert.notEqual(FRONT_STRINGS.en[key], FRONT_STRINGS.fr[key], key);
@@ -405,8 +449,12 @@ test('i18n : alignement maquette (FAB, corbeille vide, éditeur)', () => {
   assert.match(FRONT_STRINGS.en['trash.empty'], /30 days/);
   assert.ok('color.defaultNote' in FRONT_STRINGS.fr);
   assert.ok('color.defaultNote' in FRONT_STRINGS.en);
-  assert.ok('notes.subtitle' in FRONT_STRINGS.fr);
-  assert.ok('notes.subtitle' in FRONT_STRINGS.en);
+  assert.ok('notes.totalOne' in FRONT_STRINGS.fr);
+  assert.ok('notes.totalOne' in FRONT_STRINGS.en);
+  assert.ok('notes.totalOther' in FRONT_STRINGS.fr);
+  assert.ok('notes.totalOther' in FRONT_STRINGS.en);
+  assert.ok('notes.sharedOne' in FRONT_STRINGS.fr);
+  assert.ok('notes.sharedOther' in FRONT_STRINGS.en);
   for (const key of [
     'editor.back', 'editor.historyBtn', 'editor.exportBtn', 'editor.shareBtn',
     'editor.noHistory', 'editor.exported', 'editor.mdLabel',
@@ -886,6 +934,43 @@ test('barre Markdown : état actif des boutons selon curseur et sélection', () 
   assert.deepEqual(
     Object.values(s).filter(Boolean), [],
   );
+});
+
+test('barre Markdown : un titre n’active pas « liste numérotée »', () => {
+  const s = markdownActionStates('# Batterie Golf 3 (1995)', 5, 5);
+  assert.equal(s.h1, true);
+  assert.equal(s.ol, false);
+  assert.equal(s.ul, false);
+  const s2 = markdownActionStates('1. premier', 3, 3);
+  assert.equal(s2.ol, true);
+  assert.equal(s2.h1, false);
+});
+
+test('barre Markdown : un format de ligne remplace l’ancien, sans empiler', () => {
+  let r = applyMarkdownAction('# Titre', 0, 7, 'ol', MD_PH);
+  assert.equal(r.text, '1. Titre');
+  r = applyMarkdownAction('- item', 0, 6, 'h1', MD_PH);
+  assert.equal(r.text, '# item');
+  r = applyMarkdownAction('1. item', 0, 7, 'h1', MD_PH);
+  assert.equal(r.text, '# item');
+  r = applyMarkdownAction('> cité', 0, 6, 'ul', MD_PH);
+  assert.equal(r.text, '- cité');
+});
+
+import { describeUserAgent } from '../src/user-agent.js';
+
+test('sessions : description lisible du User-Agent, FR/EN', () => {
+  const chromeWin = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  assert.equal(describeUserAgent(chromeWin, 'fr'), 'Chrome sur Windows');
+  assert.equal(describeUserAgent(chromeWin, 'en'), 'Chrome on Windows');
+  const safariIos = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1';
+  assert.equal(describeUserAgent(safariIos, 'fr'), 'Safari sur iOS');
+  const firefoxLinux = 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0';
+  assert.equal(describeUserAgent(firefoxLinux, 'en'), 'Firefox on Linux');
+  assert.equal(describeUserAgent('UnAgentBizarre/1.0', 'fr'), 'Navigateur inconnu sur Appareil inconnu');
+  assert.equal(describeUserAgent('UnAgentBizarre/1.0', 'en'), 'Unknown browser on Unknown device');
+  assert.equal(describeUserAgent(null, 'fr'), null);
+  assert.equal(describeUserAgent('', 'fr'), null);
 });
 
 test('interface : barre Markdown, couleur et autocomplétion servies', () => {

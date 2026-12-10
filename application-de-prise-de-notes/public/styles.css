@@ -276,6 +276,7 @@ dialog::backdrop { background: var(--scrim); }
   color: var(--on-surface); background: var(--surface-container-high); cursor: pointer; font: inherit; font-weight: 700; }
 .md-toolbar .md-btn:hover { background: var(--surface-container-highest); }
 .md-toolbar .md-btn[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
+#historyBtn[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
 .md-toolbar .md-sep { width: 1px; background: var(--outline-variant); margin: 4px 2px; }
 .preview-box { display: grid; gap: 10px; justify-items: start; }
 .md-preview { width: 100%; padding: 16px 20px; border-radius: 16px; background: var(--surface-container);
@@ -291,6 +292,10 @@ dialog::backdrop { background: var(--scrim); }
 .md-preview .md-tasks { list-style: none; padding-left: 4px; }
 .md-preview .md-task label { display: flex; gap: 8px; align-items: baseline; font-weight: 400; cursor: pointer; }
 .md-preview .md-task input { width: auto; }
+.md-preview .md-table-wrap { overflow-x: auto; margin: 10px 0; }
+.md-preview table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+.md-preview th, .md-preview td { border: 1px solid var(--outline-variant); padding: 6px 10px; text-align: left; }
+.md-preview th { font-weight: 700; background: var(--surface-container-high); }
 .history-box { border-top: 1px solid var(--outline-variant); padding-top: 16px; }
 .version-list { display: grid; gap: 8px; }
 .version-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -364,10 +369,11 @@ dialog::backdrop { background: var(--scrim); }
 .admin-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px;
   background: var(--surface-container-lowest); border: 1px solid var(--outline-variant); border-radius: 20px; }
 .admin-row .avatar { width: 40px; height: 40px; font-size: 1rem; }
+.admin-row .avatar[role="button"], .admin-row .who[role="button"] { cursor: pointer; }
 .admin-row .who { flex: 1 1 170px; min-width: 0; }
 .admin-row .name-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 700; font-size: .98rem; }
 .admin-row .sub { margin-top: 2px; font-size: .8rem; color: var(--on-surface-variant);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  overflow-wrap: anywhere; }
 .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: .7rem; font-weight: 700; }
 .pill.you { background: var(--tertiary-container); color: var(--on-tertiary-container); }
 .pill.disabled { background: var(--error-container); color: var(--on-error-container); }

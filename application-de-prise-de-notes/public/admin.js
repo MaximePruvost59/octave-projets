@@ -166,6 +166,23 @@ function renderUsers() {
 
     const who = document.createElement('div');
     who.className = 'who';
+    // L’identité (avatar + nom) est cliquable : elle copie le nom
+    // d’utilisateur dans le presse-papiers, avec confirmation.
+    const copyUsername = async () => {
+      try {
+        await navigator.clipboard.writeText(user.username);
+        showToast(t('admin.usernameCopied', { username: user.username }));
+      } catch { /* presse-papiers indisponible : rien à faire */ }
+    };
+    for (const el of [avatar, who]) {
+      el.setAttribute('role', 'button');
+      el.setAttribute('tabindex', '0');
+      el.setAttribute('title', t('admin.copyUsername'));
+      el.addEventListener('click', copyUsername);
+      el.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); copyUsername(); }
+      });
+    }
     const nameRow = document.createElement('div');
     nameRow.className = 'name-row';
     const name = document.createElement('span');

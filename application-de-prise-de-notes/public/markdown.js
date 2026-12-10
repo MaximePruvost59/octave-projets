@@ -2,8 +2,8 @@
  * Rendu Markdown léger pour l’aperçu dans l’éditeur.
  * Sous-ensemble volontairement petit : titres (# à ###), gras,
  * italique, barré, code inline et blocs de code, listes à puces /
- * numérotées, cases à cocher (- [ ] / - [x]), citations, séparateurs
- * et liens http(s)/mailto.
+ * numérotées, cases à cocher (- [ ] / - [x]), citations, séparateurs,
+ * tableaux et liens http(s)/mailto.
  * Sécurité : tout le texte est échappé avant application des règles,
  * donc aucun HTML injecté ne peut passer ; les liens aux schémas
  * dangereux (javascript:, data:…) restent du texte brut.
@@ -73,7 +73,7 @@ function wrapSelection(source, start, end, before, after, placeholder) {
   };
 }
 
-const STRIP_LIST_PREFIX = /^\s*(?:[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+)/;
+const STRIP_LINE_PREFIX = /^(?:#{1,6}\s+|>\s?|\s*(?:[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+))/;
 
 function mapLines(source, start, end, transform) {
   const lineStart = source.lastIndexOf('\n', start - 1) + 1;
@@ -110,28 +110,28 @@ export function applyMarkdownAction(text, start, end, action, ph = {}) {
       const level = Number(action[1]);
       const prefix = '#'.repeat(level);
       return mapLines(source, start, end, (line) => {
-        const stripped = line.replace(/^#{1,}\s?/, '');
+        const stripped = line.replace(STRIP_LINE_PREFIX, '');
         return stripped ? `${prefix} ${stripped}` : `${prefix} ${placeholders.title}`;
       });
     }
     case 'ul':
       return mapLines(source, start, end, (line) => {
-        const stripped = line.replace(STRIP_LIST_PREFIX, '');
+        const stripped = line.replace(STRIP_LINE_PREFIX, '');
         return stripped ? `- ${stripped}` : '- ';
       });
     case 'ol':
       return mapLines(source, start, end, (line, i) => {
-        const stripped = line.replace(STRIP_LIST_PREFIX, '');
+        const stripped = line.replace(STRIP_LINE_PREFIX, '');
         return stripped ? `${i + 1}. ${stripped}` : `${i + 1}. `;
       });
     case 'task':
       return mapLines(source, start, end, (line) => {
-        const stripped = line.replace(STRIP_LIST_PREFIX, '');
+        const stripped = line.replace(STRIP_LINE_PREFIX, '');
         return stripped ? `- [ ] ${stripped}` : '- [ ] ';
       });
     case 'quote':
       return mapLines(source, start, end, (line) => {
-        const stripped = line.replace(/^>\s?/, '');
+        const stripped = line.replace(STRIP_LINE_PREFIX, '');
         return stripped ? `> ${stripped}` : '> ';
       });
     case 'link': {
@@ -236,6 +236,70 @@ export function markdownActionStates(text, start, end) {
   return states;
 }
 
+// Découpe une ligne de tableau sur les pipes non échappés
+// (« \| » devient « | ») ; les pipes de début/fin ne créent
+// pas de cellule.
+function splitTableRow(line) {
+  const cells = [];
+  let cell = '';
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '\\' && line[i + 1] === '|') { cell += '|'; i++; continue; }
+    if (ch === '|') { cells.push(cell); cell = ''; continue; }
+    cell += ch;
+  }
+  cells.push(cell);
+  if (cells.length && cells[0].trim() === '') cells.shift();
+  if (cells.length && cells[cells.length - 1].trim() === '') cells.pop();
+  return cells.map((c) => c.trim());
+}
+
+// Ligne de séparation d’un tableau : « | --- | :---: | ---: | ».
+// Renvoie les alignements (left/center/right) ou null.
+function parseTableSeparator(line) {
+  const cells = splitTableRow(line);
+  if (!cells.length) return null;
+  const aligns = [];
+  for (const cell of cells) {
+    if (/^:-+:$/.test(cell)) aligns.push('center');
+    else if (/^-+:$/.test(cell)) aligns.push('right');
+    else if (/^:?-+$/.test(cell)) aligns.push('left');
+    else return null;
+  }
+  return aligns;
+}
+
+/**
+ * Extrait en texte brut d’une note, pour les cartes de la liste :
+ * la syntaxe Markdown (titres, listes, liens, emphases, tableaux)
+ * est retirée au lieu d’être affichée telle quelle.
+ */
+export function plainTextExcerpt(source) {
+  const out = [];
+  for (const raw of String(source ?? '').split('\n')) {
+    const line = raw.trimEnd();
+    if (/^\s*```/.test(line)) continue; // clôture de bloc de code
+    // Ligne de séparation de tableau : que des pipes, tirets,
+    // deux-points et espaces.
+    if (/^[\s|:-]*$/.test(line) && line.includes('-') && line.includes('|')) continue;
+    const text = line
+      .replace(/^\s*#{1,6}\s+/, '')
+      .replace(/^\s*>\s?/, '')
+      .replace(/^\s*(?:[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+)/, '')
+      .replace(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/(\*\*|__)(.*?)\1/g, '$2')
+      .replace(/\*([^*]+)\*/g, '$1')
+      .replace(/_([^_]+)_/g, '$1')
+      .replace(/~~(.*?)~~/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\|/g, ' ')
+      .trim().replace(/\s+/g, ' ');
+    if (text) out.push(text);
+  }
+  return out.join(' ').trim();
+}
+
 export function renderMarkdown(source) {
   const lines = String(source ?? '').split('\n');
   const html = [];
@@ -244,57 +308,80 @@ export function renderMarkdown(source) {
   const codeLines = [];
   const closeList = () => { if (list) { html.push(`</${list}>`); list = null; } };
 
-  lines.forEach((raw, index) => {
+  for (let index = 0; index < lines.length; index++) {
+    const raw = lines[index];
     if (raw.trimStart().startsWith('```')) {
       if (inCode) {
         html.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
         codeLines.length = 0;
         inCode = false;
       } else { closeList(); inCode = true; }
-      return;
+      continue;
     }
-    if (inCode) { codeLines.push(raw); return; }
+    if (inCode) { codeLines.push(raw); continue; }
 
     const line = raw.trimEnd();
-    if (!line.trim()) { closeList(); return; }
+    if (!line.trim()) { closeList(); continue; }
 
     const heading = line.match(/^(#{1,3})\s+(.*)$/);
     if (heading) {
       closeList();
       const level = heading[1].length + 2; // # -> h3 dans le dialogue
       html.push(`<h${level}>${renderInline(escapeHtml(heading[2]))}</h${level}>`);
-      return;
+      continue;
     }
-    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { closeList(); html.push('<hr>'); return; }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { closeList(); html.push('<hr>'); continue; }
 
     const task = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
     if (task) {
       if (list !== 'ul') { closeList(); html.push('<ul class="md-tasks">'); list = 'ul'; }
       const checked = task[1].toLowerCase() === 'x';
       html.push(`<li class="md-task"><label><input type="checkbox" data-line="${index}"${checked ? ' checked' : ''}> ${renderInline(escapeHtml(task[2]))}</label></li>`);
-      return;
+      continue;
     }
     const bullet = line.match(/^\s*[-*]\s+(.*)$/);
     if (bullet) {
       if (list !== 'ul') { closeList(); html.push('<ul>'); list = 'ul'; }
       html.push(`<li>${renderInline(escapeHtml(bullet[1]))}</li>`);
-      return;
+      continue;
     }
     const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
     if (numbered) {
       if (list !== 'ol') { closeList(); html.push('<ol>'); list = 'ol'; }
       html.push(`<li>${renderInline(escapeHtml(numbered[1]))}</li>`);
-      return;
+      continue;
     }
     const quote = line.match(/^>\s?(.*)$/);
     if (quote) {
       closeList();
       html.push(`<blockquote>${renderInline(escapeHtml(quote[1]))}</blockquote>`);
-      return;
+      continue;
+    }
+    // Tableau : ligne d’en-tête avec pipes, suivie d’une ligne de
+    // séparation (alignements) ; les lignes suivantes avec pipes
+    // sont les lignes du tableau. Sans séparateur (ou avec un
+    // nombre de cellules différent), simple paragraphe.
+    if (line.includes('|')) {
+      const headerCells = splitTableRow(line);
+      const separator = index + 1 < lines.length ? parseTableSeparator(lines[index + 1]) : null;
+      if (separator && separator.length === headerCells.length) {
+        closeList();
+        const alignAttr = (align) => (align === 'left' ? '' : ` style="text-align:${align}"`);
+        const renderRow = (cells, tag) => `<tr>${cells.map((c, i) => `<${tag}${alignAttr(separator[i] || 'left')}>${renderInline(escapeHtml(c))}</${tag}>`).join('')}</tr>`;
+        const rows = [];
+        let j = index + 2;
+        while (j < lines.length && lines[j].trim() && lines[j].includes('|')) {
+          rows.push(splitTableRow(lines[j]));
+          j++;
+        }
+        html.push(`<div class="md-table-wrap"><table><thead>${renderRow(headerCells, 'th')}</thead><tbody>${rows.map((r) => renderRow(r, 'td')).join('')}</tbody></table></div>`);
+        index = j - 1;
+        continue;
+      }
     }
     closeList();
     html.push(`<p>${renderInline(escapeHtml(line))}</p>`);
-  });
+  }
   if (inCode) html.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
   closeList();
   return html.join('\n');

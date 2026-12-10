@@ -763,10 +763,35 @@ paths:
                 $ref: '#/components/schemas/Error'
 
   /api/notes/{id}:
+    get:
+      tags: [Notes]
+      summary: Lire une note
+      description: Propriétaire ou destinataire d'un partage. Réponse 404 identique pour une note inexistante ou inaccessible. Utilisée par les liens profonds (#/notes/<id>).
+      operationId: getNote
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+      responses:
+        '200':
+          description: Note trouvée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  note:
+                    $ref: '#/components/schemas/Note'
+        '404':
+          description: Note introuvable ou inaccessible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     patch:
       tags: [Notes]
       summary: Modifier une note
-      description: Propriétaire ou destinataire d'un partage. Les sauvegardes rapprochées (60 s) sont regroupées dans l'historique.
+      description: Propriétaire ou destinataire d'un partage. Les sauvegardes rapprochées (60 s) sont regroupées dans l'historique. Épingler ou désépingler seul ne modifie pas la date de modification.
       operationId: updateNote
       security:
         - session: []
@@ -1399,6 +1424,14 @@ components:
         current:
           type: boolean
           description: Vrai pour la session qui a fait la requête.
+        userAgent:
+          type: string
+          nullable: true
+          description: User-Agent brut enregistré à la création de la session (null pour les sessions antérieures).
+        device:
+          type: string
+          nullable: true
+          description: Libellé lisible (« navigateur sur système ») déduit du User-Agent, dans la langue du compte ; null sans User-Agent. L'adresse IP n'est jamais stockée.
     AdminUser:
       allOf:
         - $ref: '#/components/schemas/PublicUser'

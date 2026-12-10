@@ -244,12 +244,16 @@ export function buildResetEmail({ username, resetUrl, language = 'fr' }) {
  * la langue du destinataire (défaut : français). Même gabarit que le
  * reset, sans lien de secours : le bouton ouvre l’application.
  */
-export function buildShareEmail({ sharerUsername, recipientUsername, noteTitle, appUrl, language = 'fr' }) {
+export function buildShareEmail({ sharerUsername, recipientUsername, noteTitle, appUrl, noteId, language = 'fr' }) {
   const t = SHARE_EMAIL_STRINGS[language === 'en' ? 'en' : 'fr'];
   const subject = t.subject(sharerUsername);
   const preheader = t.preheader(sharerUsername, noteTitle);
   const greetingText = t.greeting(recipientUsername || '');
   const greetingHtml = t.greeting(escapeHtml(recipientUsername || ''));
+  // Le bouton (et le lien texte) mènent au lien profond de la note
+  // partagée ; sans identifiant, repli sur la racine de l’application.
+  const base = String(appUrl || '').replace(/\/+$/, '');
+  const noteUrl = noteId ? `${base}/#/notes/${noteId}` : base;
 
   const text = [
     'NOTAVE',
@@ -260,7 +264,7 @@ export function buildShareEmail({ sharerUsername, recipientUsername, noteTitle, 
     '',
     t.where,
     '',
-    appUrl,
+    noteUrl,
     '',
     t.signoff,
     'Octave',
@@ -277,7 +281,7 @@ export function buildShareEmail({ sharerUsername, recipientUsername, noteTitle, 
             <p style="margin:0 0 14px 0;">${escapeHtml(t.intro(sharerUsername, noteTitle))}</p>
             <p style="margin:0;">${escapeHtml(t.where)}</p>`,
     button: t.button,
-    buttonUrl: appUrl,
+    buttonUrl: noteUrl,
     fallbackLabel: null,
     expiresHtml: null,
     footer: t.footer,
@@ -334,7 +338,7 @@ export async function sendPasswordResetEmail({ to, username, resetUrl, language 
  * remis au transport. Lève en cas d’erreur SMTP : l’appelant l’ignore
  * (le partage, lui, a réussi).
  */
-export async function sendShareNotificationEmail({ to, sharerUsername, recipientUsername, noteTitle, appUrl, language = 'fr' }, env = process.env) {
+export async function sendShareNotificationEmail({ to, sharerUsername, recipientUsername, noteTitle, noteId, appUrl, language = 'fr' }, env = process.env) {
   if (!smtpConfigured(env)) return false;
-  return deliver({ to, ...buildShareEmail({ sharerUsername, recipientUsername, noteTitle, appUrl, language }) }, env);
+  return deliver({ to, ...buildShareEmail({ sharerUsername, recipientUsername, noteTitle, noteId, appUrl, language }) }, env);
 }

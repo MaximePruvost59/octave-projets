@@ -9,7 +9,7 @@
  * Le helper api() est dupliqué dans admin.js à dessein : deux pages
  * indépendantes, pas de module partagé à charger.
  */
-import { renderMarkdown, applyMarkdownAction, markdownActionStates } from '/markdown.js';
+import { renderMarkdown, applyMarkdownAction, markdownActionStates, plainTextExcerpt } from '/markdown.js';
 import {
   applyStaticI18n, getLanguage, hasStoredLanguage, localeFor, normalizeLanguage, setLanguage as setI18nLanguage,
   storeLanguage, storedLanguage, t,
@@ -28,6 +28,37 @@ let currentView = 'notes';
 let notes = { mine: [], shared: [] };
 let trashNotes = [];
 let currentVersions = [];
+let historyOpen = null; // null = pas encore décidé pour cette note
+let pendingDeepLinkId = null;
+let deepLinkTried = false;
+
+// Liens profonds (#/notes/<id>) : l’URL reflète la note ouverte,
+// et naviguer directement vers un lien profond rouvre l’éditeur
+// (une seule tentative par chargement). Note inaccessible ou
+// inexistante : même message neutre dans les deux cas.
+function parseNoteHash(hash) {
+  const match = /^#\/notes\/(\d+)$/.exec(hash || '');
+  return match ? Number(match[1]) : null;
+}
+function updateEditorHash() {
+  if (currentView !== 'editor' || !editing?.id) return;
+  history.replaceState(null, '', `#/notes/${editing.id}`);
+}
+async function tryOpenDeepLink() {
+  if (pendingDeepLinkId === null || deepLinkTried) return;
+  deepLinkTried = true;
+  const id = pendingDeepLinkId;
+  pendingDeepLinkId = null;
+  const note = [...notes.mine, ...notes.shared].find((n) => n.id === id);
+  if (note) { openEditor(note); return; }
+  try {
+    const { note: fetched } = await api(`/api/notes/${id}`);
+    openEditor(fetched);
+  } catch {
+    showToast(t('notes.notFound'));
+    history.replaceState(null, '', '#/notes');
+  }
+}
 let editing = null;
 let editingTags = [];
 let activeTag = '';
@@ -268,10 +299,24 @@ $('railAvatar').addEventListener('click', async () => {
   showView('settings');
 });
 
+/** Sortie de l’éditeur sans perte : enregistre si le contenu n’est
+ * pas vide ; une note vide (rien n’a jamais été créé) s’abandonne
+ * silencieusement, sans exiger de contenu. Retourne false si la
+ * sauvegarde a échoué (on reste alors dans l’éditeur). */
+async function saveBeforeLeaving() {
+  if (!editorDirty) return true;
+  if (!$('noteTitle').value.trim() && !$('noteBody').value.trim()) {
+    clearTimeout(saveTimer);
+    editorDirty = false;
+    return true;
+  }
+  return saveNote();
+}
+
 /** Quitte la page d’édition : tente d’enregistrer d’abord ; en cas
  * d’échec on reste sur l’éditeur. Retourne false si on n’a pas quitté. */
 async function closeEditorPage() {
-  if (editorDirty && !(await saveNote())) return false;
+  if (!(await saveBeforeLeaving())) return false;
   $('view-editor').classList.add('hidden');
   showView(editorReturnView || 'notes');
   await loadNotes().catch(() => {});
@@ -311,6 +356,12 @@ function showApp(user) {
   renderColorSwatches();
   renderThemeSeg();
   const requestedView = location.hash.replace(/^#\/?/, '');
+  // #/admin n’est pas une vue de l’application : c’est la vraie
+  // page d’administration, on y redirige.
+  if (requestedView === 'admin') { location.replace('/admin'); return; }
+  // Lien profond #/notes/<id> : ouvert après le chargement des
+  // listes (loadNotes → tryOpenDeepLink).
+  pendingDeepLinkId = parseNoteHash(location.hash);
   showView(['notes', 'shared', 'trash', 'settings'].includes(requestedView) ? requestedView : 'notes');
 }
 
@@ -341,7 +392,7 @@ function noteCard(note) {
   const title = document.createElement('h3');
   title.textContent = note.title || t('notes.untitled');
   const body = document.createElement('p');
-  body.textContent = note.body;
+  body.textContent = plainTextExcerpt(note.body);
   const meta = document.createElement('small');
   meta.className = 'meta';
   meta.textContent = note.relation === 'shared'
@@ -416,14 +467,24 @@ function renderTagFilters() {
 /** Re-rend les listes de notes à partir des données déjà chargées (synchrone). */
 function renderNotes() {
   renderTagFilters();
-  // Sous-titre de la maquette : « note + Octave — N notes, dont M partagées ».
+  // Sous-titre de la maquette : « note + Octave — N note(s), dont M partagée(s) ».
+  const total = notes.mine.length + notes.shared.length;
   const sharedCount = notes.shared.length
     + notes.mine.filter((n) => n.sharedWith.length).length;
-  $('notesSubtitle').textContent = t('notes.subtitle', {
-    total: notes.mine.length + notes.shared.length, shared: sharedCount,
-  });
+  const totalText = t(total === 1 ? 'notes.totalOne' : 'notes.totalOther', { total });
+  const sharedText = sharedCount === 1
+    ? t('notes.sharedOne')
+    : t('notes.sharedOther', { shared: sharedCount });
+  $('notesSubtitle').textContent = `${totalText}, ${sharedText}`;
   $('mine').replaceChildren(...notes.mine.map(noteCard));
   $('shared').replaceChildren(...notes.shared.map(noteCard));
+  // Recherche ou filtre d’étiquette actif : une liste vide signifie
+  // « aucun résultat », pas « aucune note ».
+  const searching = $('search').value.trim().length > 0 || activeTag !== '';
+  const query = $('search').value.trim();
+  const noResults = query ? t('notes.noResults', { query }) : t('notes.noResultsFilter');
+  $('mineEmpty').textContent = searching ? noResults : t('notes.mineEmpty');
+  $('sharedEmpty').textContent = searching ? noResults : t('notes.sharedEmpty');
   $('mineEmpty').classList.toggle('hidden', notes.mine.length > 0);
   $('sharedEmpty').classList.toggle('hidden', notes.shared.length > 0);
 }
@@ -452,6 +513,9 @@ async function loadNotes() {
   renderNotes();
   if (currentView === 'shared') renderSharedView();
   if (currentView === 'trash') await loadTrash();
+  // Lien profond en attente (#/notes/<id> au chargement, ou hash
+  // modifié à la main) : une seule tentative par chargement.
+  tryOpenDeepLink().catch(() => {});
 }
 
 function trashCard(note) {
@@ -460,7 +524,7 @@ function trashCard(note) {
   const title = document.createElement('h3');
   title.textContent = note.title || t('notes.untitled');
   const body = document.createElement('p');
-  body.textContent = note.body;
+  body.textContent = plainTextExcerpt(note.body);
   const meta = document.createElement('small');
   meta.className = 'meta';
   const deleted = new Date(note.deletedAt);
@@ -622,6 +686,7 @@ async function saveNote() {
         : await api('/api/notes', { method: 'POST', body: JSON.stringify(payload) });
       const wasNew = !editing;
       editing = { ...data.note, sharedWith: editing?.sharedWith || data.note.sharedWith || [] };
+      updateEditorHash();
       if (wasNew) { refreshEditorControls(); loadVersions().catch(() => {}); }
       if (editorVersion === version) {
         editorDirty = false;
@@ -680,6 +745,7 @@ $('notePreview').addEventListener('change', (event) => {
   $('noteBody').value = lines.join('\n');
   markDirty();
   renderPreview();
+  updateMdToolbarState();
 });
 
 // Barre d’outils Markdown : insertion dans le texte, avec aperçu
@@ -726,7 +792,13 @@ function renderVersions() {
   const box = $('historyBox');
   const list = $('versionList');
   if (!editing) { box.classList.add('hidden'); return; }
-  box.classList.toggle('hidden', currentVersions.length === 0);
+  // Ouvert par défaut quand des versions existent (comportement
+  // actuel conservé), fermé sinon ; le bouton Historique bascule
+  // ensuite cet état, qui est conservé tant qu’on ne change pas
+  // de note (ni au changement de langue).
+  if (historyOpen === null) historyOpen = currentVersions.length > 0;
+  box.classList.toggle('hidden', !historyOpen || currentVersions.length === 0);
+  $('historyBtn').setAttribute('aria-pressed', String(historyOpen && currentVersions.length > 0));
   list.replaceChildren(...currentVersions.map((version) => {
     const row = document.createElement('div');
     row.className = 'version-row';
@@ -749,6 +821,7 @@ function renderVersions() {
         lastSavedAt = new Date(data.note.updatedAt || Date.now());
         setSaveStatus(t('editor.restored'));
         updateWordCount();
+        updateMdToolbarState();
         await loadVersions();
         await loadNotes();
       } catch (error) { $('editorError').textContent = error.message; }
@@ -809,6 +882,7 @@ function openEditor(note = null) {
   editing = note ? structuredClone(note) : null;
   editingTags = [...(note?.tags || [])];
   editorDirty = false;
+  historyOpen = null; // état de l’historique décidé par note
   lastSavedAt = note?.updatedAt ? new Date(note.updatedAt) : null;
   clearTimeout(saveTimer);
   $('noteTitle').value = note?.title || '';
@@ -836,6 +910,7 @@ function openEditor(note = null) {
   $('view-editor').classList.remove('hidden');
   setViewTitle();
   updateMdToolbarState();
+  updateEditorHash();
   window.scrollTo({ top: 0 });
   // Après l’ouverture : le champ est visible, sa hauteur se mesure.
   autoGrowTitle();
@@ -1039,6 +1114,12 @@ function renderSessions() {
     const expires = new Date(session.expiresAt).toLocaleDateString(localeFor(getLanguage()));
     meta.textContent = t('settings.sessionMeta', { created, expires });
     info.append(title, meta);
+    if (session.device) {
+      const device = document.createElement('p');
+      device.className = 'muted';
+      device.textContent = t('settings.sessionDevice', { device: session.device });
+      info.append(device);
+    }
     row.append(info);
     if (!session.current) {
       const btn = document.createElement('button');
@@ -1074,7 +1155,7 @@ $('search').addEventListener('input', () => {
 });
 async function openNewNote() {
   if (currentView === 'editor') {
-    if (editorDirty && !(await saveNote())) return;
+    if (!(await saveBeforeLeaving())) return;
     $('view-editor').classList.add('hidden');
   }
   openEditor();
@@ -1114,7 +1195,8 @@ $('backEditor').addEventListener('click', () => { closeEditorPage().catch(() => 
 // En-tête de l’éditeur (maquette) : Historique, Exporter, Partager.
 $('historyBtn').addEventListener('click', () => {
   if (!currentVersions.length) { showToast(t('editor.noHistory')); return; }
-  $('historyBox').classList.toggle('hidden');
+  historyOpen = !historyOpen;
+  renderVersions();
 });
 $('exportNoteBtn').addEventListener('click', async () => {
   if (editorDirty && !(await saveNote())) return;
@@ -1142,7 +1224,7 @@ $('editorForm').addEventListener('submit', async (event) => {
 });
 
 $('pinNoteBtn').addEventListener('click', async () => {
-  if (editorDirty && !(await saveNote())) return;
+  if (!(await saveBeforeLeaving())) return;
   try {
     await api(`/api/notes/${editing.id}`, { method: 'PATCH', body: JSON.stringify({ pinned: !editing.pinned }) });
     await closeEditorPage();
@@ -1150,8 +1232,10 @@ $('pinNoteBtn').addEventListener('click', async () => {
 });
 
 $('deleteNoteBtn').addEventListener('click', async () => {
-  clearTimeout(saveTimer); editorDirty = false;
   if (!confirm(t('editor.confirmTrash'))) return;
+  // L’état « modifié » n’est réinitialisé qu’après confirmation :
+  // en cas d’annulation, l’autosave reprend là où il en était.
+  clearTimeout(saveTimer); editorDirty = false;
   try {
     await api(`/api/notes/${editing.id}`, { method: 'DELETE' });
     await closeEditorPage();
@@ -1159,8 +1243,8 @@ $('deleteNoteBtn').addEventListener('click', async () => {
 });
 
 $('leaveShareBtn').addEventListener('click', async () => {
-  clearTimeout(saveTimer); editorDirty = false;
   if (!confirm(t('editor.confirmLeave'))) return;
+  clearTimeout(saveTimer); editorDirty = false;
   try {
     await api(`/api/notes/${editing.id}/shares/me`, { method: 'DELETE' });
     await closeEditorPage();
@@ -1323,6 +1407,31 @@ setMode('login');
 // Code de récupération masqué par défaut dans les Paramètres.
 showGeneratedRecoveryCode(false);
 setViewTitle();
+
+// Navigation par le hash : un lien profond #/notes/<id> (ou une
+// modification manuelle du hash) rouvre la note ; #/admin mène à
+// la page d’administration. Les vues sont déjà synchronisées par
+// showView (replaceState, qui ne déclenche pas cet événement).
+window.addEventListener('hashchange', async () => {
+  if (!currentUser) return;
+  const hash = location.hash;
+  if (hash === '#/admin' || hash === '#admin') { location.replace('/admin'); return; }
+  if (/^#\/?(notes|shared|trash|settings)$/.test(hash)) {
+    showView(hash.replace(/^#\/?/, ''));
+    return;
+  }
+  const id = parseNoteHash(hash);
+  if (id === null) return;
+  if (currentView === 'editor' && editing?.id === id) return;
+  if (currentView === 'editor' && !(await saveBeforeLeaving())) {
+    if (editing?.id) history.replaceState(null, '', `#/notes/${editing.id}`);
+    else history.replaceState(null, '', '#/notes');
+    return;
+  }
+  pendingDeepLinkId = id;
+  deepLinkTried = false;
+  tryOpenDeepLink().catch(() => {});
+});
 
 const resetToken = new URLSearchParams(location.search).get('token');
 if (resetToken) {

@@ -20,10 +20,14 @@ import { sessionDays } from './config.js';
 
 const REFRESH_WINDOW_MS = 7 * 86400_000;
 
-export async function createSession(res, userId) {
+export async function createSession(req, res, userId) {
   const token = randomBytes(32).toString('base64url');
   const expires = new Date(Date.now() + sessionDays * 86400_000);
-  await query('INSERT INTO sessions(user_id, token_hash, expires_at) VALUES ($1,$2,$3)', [userId, tokenHash(token), expires]);
+  // User-Agent stocké tel quel (512 caractères max) pour identifier
+  // la session dans les paramètres ; jamais l’adresse IP.
+  const userAgent = typeof req?.headers?.['user-agent'] === 'string'
+    ? req.headers['user-agent'].slice(0, 512) : null;
+  await query('INSERT INTO sessions(user_id, token_hash, expires_at, user_agent) VALUES ($1,$2,$3,$4)', [userId, tokenHash(token), expires, userAgent]);
   appendSetCookie(res, sessionCookie(token, sessionDays * 86400));
 }
 

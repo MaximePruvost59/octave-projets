@@ -200,6 +200,14 @@ if (permanentMatch && req.method === 'DELETE') {
 }
 
 const noteMatch = pathname.match(/^\/api\/notes\/(\d+)$/);
+// Lecture d’une note accessible (propriétaire ou destinataire) :
+// le lien profond du front (#/notes/<id>) repose dessus. 404
+// neutre pour une note inexistante ou inaccessible.
+if (noteMatch && req.method === 'GET') {
+  const note = await getAccessibleNote(noteMatch[1], user.id, userLanguage(user));
+  const { rows } = await query(`${NOTE_SELECT} WHERE n.id = $2`, [user.id, note.id]);
+  return sendJson(res, 200, { note: noteRow(rows[0]) });
+}
 if (noteMatch && req.method === 'PATCH') {
   const note = await getAccessibleNote(noteMatch[1], user.id, userLanguage(user));
   const input = cleanNote(await readJson(req), true, userLanguage(user));
@@ -219,12 +227,15 @@ if (noteMatch && req.method === 'PATCH') {
     const currentTags = tagRows.map((r) => r.tag);
     const tagsChanged = 'tags' in input
       && JSON.stringify([...input.tags].sort()) !== JSON.stringify(currentTags);
-    if (title !== note.title || body !== note.body || tagsChanged) {
+    const contentChanged = title !== note.title || body !== note.body || tagsChanged;
+    if (contentChanged) {
       await recordNoteVersion(client, note, user);
     }
+    // L’épinglage seul ne touche ni au contenu ni à la date de
+    // modification : updated_at ne bouge que si le contenu change.
     await client.query(
-      'UPDATE notes SET title=$1, body=$2, pinned=$3, updated_at=now() WHERE id=$4 AND deleted_at IS NULL',
-      [title, body, pinned, note.id],
+      'UPDATE notes SET title=$1, body=$2, pinned=$3, updated_at = CASE WHEN $5::boolean THEN now() ELSE updated_at END WHERE id=$4 AND deleted_at IS NULL',
+      [title, body, pinned, note.id, contentChanged],
     );
     if ('tags' in input) await replaceNoteTags(client, note.id, input.tags);
     const full = await client.query(`${NOTE_SELECT} WHERE n.id = $2`, [user.id, note.id]);
@@ -296,6 +307,7 @@ if (shareMatch && req.method === 'POST') {
           sharerUsername: user.username,
           recipientUsername: rows[0].username,
           noteTitle: note.title || '',
+          noteId: note.id,
           appUrl: appBaseUrl,
           language: userLanguage(rows[0]),
         });

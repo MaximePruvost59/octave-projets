@@ -489,6 +489,21 @@ test('Mon compte : modifier puis retirer puis remettre l’e-mail', async () => 
   assert.equal(me.data.user.email, carolEmail);
 });
 
+test('Mon compte : changer d’e-mail vers une adresse prise renvoie 409, pas 500', async () => {
+  const taken = `taken_${suffix}@exemple.fr`;
+  const takenReg = await request('/api/auth/register', {
+    method: 'POST', body: { username: `taken_${suffix}z`, password, email: taken },
+  });
+  assert.equal(takenReg.status, 201);
+  const conflict = await request('/api/auth/change-email', {
+    method: 'POST', cookie: carolCookie, body: { email: taken, password },
+  });
+  assert.equal(conflict.status, 409);
+  assert.match(conflict.data.error, /déjà utilisée/);
+  // L’e-mail de l’utilisateur n’a pas bougé.
+  assert.equal((await request('/api/me', { cookie: carolCookie })).data.user.email, carolEmail);
+});
+
 test('forgot-password : réponse neutre, e-mail capturé, ancien jeton invalidé', async () => {
   const config = await request('/api/auth/config');
   assert.equal(config.data.emailResetAvailable, true);
@@ -1045,6 +1060,41 @@ test('historique : épinglage et réenregistrement identique sans version', asyn
   assert.deepEqual((await request(`/api/notes/${id}/versions`, { cookie })).data.versions, []);
 });
 
+test('épinglage : la date de modification ne bouge pas, un vrai contenu oui', async () => {
+  const cookie = await registerUser(`pinmeta_${suffix}z`);
+  const created = await request('/api/notes', { method: 'POST', cookie, body: { title: 'Stable', body: 'x' } });
+  const id = created.data.note.id;
+  const before = created.data.note.updatedAt;
+  await new Promise((r) => setTimeout(r, 1100));
+  const pinned = await request(`/api/notes/${id}`, { method: 'PATCH', cookie, body: { pinned: true } });
+  assert.equal(pinned.status, 200);
+  assert.equal(pinned.data.note.updatedAt, before);
+  const edited = await request(`/api/notes/${id}`, { method: 'PATCH', cookie, body: { body: 'y' } });
+  assert.notEqual(edited.data.note.updatedAt, before);
+});
+
+test('lecture d’une note : propriétaire et destinataire, 404 neutre sinon', async () => {
+  const ownerCookie = await registerUser(`deepown_${suffix}z`);
+  const guestCookie = await registerUser(`deepgst_${suffix}z`);
+  const strangerCookie = await registerUser(`deepstr_${suffix}z`);
+  const created = await request('/api/notes', { method: 'POST', cookie: ownerCookie, body: { title: 'Profonde', body: 'x' } });
+  const id = created.data.note.id;
+  const shared = await request(`/api/notes/${id}/shares`, {
+    method: 'POST', cookie: ownerCookie, body: { username: `deepgst_${suffix}z` },
+  });
+  assert.equal(shared.status, 201);
+  assert.equal((await request(`/api/notes/${id}`, { cookie: ownerCookie })).status, 200);
+  const asGuest = await request(`/api/notes/${id}`, { cookie: guestCookie });
+  assert.equal(asGuest.status, 200);
+  assert.equal(asGuest.data.note.relation, 'shared');
+  // Tiers et note inexistante : même 404, même message.
+  const asStranger = await request(`/api/notes/${id}`, { cookie: strangerCookie });
+  assert.equal(asStranger.status, 404);
+  const missing = await request('/api/notes/999999999', { cookie: ownerCookie });
+  assert.equal(missing.status, 404);
+  assert.equal(asStranger.data.error, missing.data.error);
+});
+
 test('historique : restauration réversible, étiquettes restaurées', async () => {
   const cookie = await registerUser(`histrestore_${suffix}z`);
   const created = await request('/api/notes', {
@@ -1463,6 +1513,22 @@ test('sessions : liste, révocation d’une autre session, protection de la cour
   assert.equal((await request('/api/auth/sessions', { cookie: cookie2 })).data.sessions.length, 1);
 });
 
+test('sessions : User-Agent stocké et libellé appareil affiché', async () => {
+  const name = `sessua_${suffix}z`;
+  const ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1';
+  const reg = await request('/api/auth/register', {
+    method: 'POST', body: { username: name, password }, headers: { 'User-Agent': ua },
+  });
+  assert.equal(reg.status, 201);
+  const list = await request('/api/auth/sessions', { cookie: reg.cookie });
+  assert.equal(list.status, 200);
+  assert.equal(list.data.sessions.length, 1);
+  const session = list.data.sessions[0];
+  assert.equal(session.userAgent, ua);
+  assert.equal(session.device, 'Safari sur iOS');
+  assert.equal(session.current, true);
+});
+
 test('admin : promouvoir puis rétrograder, protection de l’auto-rétrogradation', async () => {
   const name = `roleuser_${suffix}z`;
   const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
@@ -1609,6 +1675,9 @@ test('partage : e-mail de notification capturé au partage, pas de renvoi', asyn
   assert.equal(mails[0].subject, `${owner} a partagé une note avec vous — Notave`);
   assert.match(mails[0].text, /Note à notifier/);
   assert.match(mails[0].text, /Partagées avec moi/);
+  // Le bouton (et le lien texte) mènent au lien profond de la note.
+  assert.ok(mails[0].text.includes(`/#/notes/${id}`));
+  assert.ok(mails[0].html.includes(`/#/notes/${id}`));
 
   // Deuxième partage du même destinataire : pas de nouvel e-mail.
   const again = await request(`/api/notes/${id}/shares`, {

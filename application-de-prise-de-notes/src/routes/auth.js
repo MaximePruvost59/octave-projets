@@ -18,6 +18,7 @@ import { sendPasswordResetEmail, smtpConfigured } from '../mailer.js';
 import { readJson, sendJson, sessionToken, sessionCookie, appendSetCookie } from '../http.js';
 import { checkAuthRate, recordAuthFailure, clearAuthFailures, forgotAllowed, checkRegisterRate, checkResetTokenRate } from '../rate-limit.js';
 import { createSession, requireUser, publicUser } from '../sessions.js';
+import { describeUserAgent } from '../user-agent.js';
 import { appBaseUrl, resetTokenMinutes } from '../config.js';
 import { acceptLanguage, normalizeLanguage, serverT, userLanguage } from '../i18n.js';
 import { normalizeColor } from '../colors.js';
@@ -39,7 +40,7 @@ export async function handleAuth(req, res, pathname) {
          await hashSecret(normalizeRecoveryCode(recoveryCode)),
          email, email ? email.toLowerCase() : null, lang],
       );
-      await createSession(res, rows[0].id);
+      await createSession(req, res, rows[0].id);
       // Le code de récupération n’est retourné qu’ici, une seule fois.
       return sendJson(res, 201, { user: publicUser(rows[0]), recoveryCode });
     } catch (error) {
@@ -64,7 +65,7 @@ export async function handleAuth(req, res, pathname) {
     }
     if (rows[0].disabled_at) throw new HttpError(403, serverT(lang, 'error.accountDisabled'));
     clearAuthFailures(rateKey);
-    await createSession(res, rows[0].id);
+    await createSession(req, res, rows[0].id);
     return sendJson(res, 200, { user: publicUser(rows[0]) });
   }
 
@@ -185,7 +186,7 @@ export async function handleAuth(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/auth/sessions') {
     const token = sessionToken(req);
     const { rows } = await query(
-      `SELECT id, created_at, expires_at, token_hash FROM sessions
+      `SELECT id, created_at, expires_at, token_hash, user_agent FROM sessions
        WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC`,
       [user.id],
     );
@@ -195,6 +196,8 @@ export async function handleAuth(req, res, pathname) {
         createdAt: r.created_at,
         expiresAt: r.expires_at,
         current: tokenHash(token) === r.token_hash,
+        userAgent: r.user_agent || null,
+        device: describeUserAgent(r.user_agent, userLanguage(user)),
       })),
     });
   }
@@ -271,7 +274,7 @@ export async function handleAuth(req, res, pathname) {
       );
       return sendJson(res, 200, { user: publicUser(updated.rows[0]) });
     } catch (error) {
-      if (error.code === '23505') throw new HttpError(409, serverT(lang, 'error.emailTaken'));
+      if (error.code === '23505') throw new HttpError(409, serverT(userLanguage(user), 'error.emailTaken'));
       throw error;
     }
   }
