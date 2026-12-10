@@ -3,14 +3,17 @@
  * Un admin ne peut ni se désactiver ni se supprimer lui-même :
  * sinon plus personne ne pourrait administrer l’application.
  */
+import { randomBytes } from 'node:crypto';
 import { query } from '../db.js';
 import {
   HttpError, generateRecoveryCode, generateTemporaryPassword,
-  hashSecret, normalizeRecoveryCode,
+  hashSecret, normalizeRecoveryCode, tokenHash,
 } from '../auth.js';
 import { readJson, sendJson } from '../http.js';
 import { requireAdmin } from '../sessions.js';
 import { serverT, userLanguage } from '../i18n.js';
+import { sendPasswordResetEmail, smtpConfigured } from '../mailer.js';
+import { appBaseUrl, resetTokenMinutes } from '../config.js';
 
 export async function handleAdmin(req, res, pathname) {
   const admin = await requireAdmin(req);
@@ -43,17 +46,33 @@ export async function handleAdmin(req, res, pathname) {
   const userMatch = pathname.match(/^\/api\/admin\/users\/(\d+)$/);
   if (userMatch && req.method === 'PATCH') {
     const input = await readJson(req);
-    if (typeof input.disabled !== 'boolean') throw new HttpError(400, serverT(userLanguage(admin), 'error.disabledBooleanRequired'));
-    if (Number(userMatch[1]) === Number(admin.id) && input.disabled) {
-      throw new HttpError(400, serverT(userLanguage(admin), 'error.cannotDisableSelf'));
+    const targetId = Number(userMatch[1]);
+    if (typeof input.disabled === 'boolean') {
+      if (targetId === Number(admin.id) && input.disabled) {
+        throw new HttpError(400, serverT(userLanguage(admin), 'error.cannotDisableSelf'));
+      }
+      const { rows } = await query(
+        'UPDATE users SET disabled_at = CASE WHEN $1 THEN now() ELSE NULL END WHERE id = $2 RETURNING id, username, disabled_at',
+        [input.disabled, targetId],
+      );
+      if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
+      if (input.disabled) await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
+      return sendJson(res, 200, { user: { id: Number(rows[0].id), username: rows[0].username, disabled: Boolean(rows[0].disabled_at) } });
     }
-    const { rows } = await query(
-      'UPDATE users SET disabled_at = CASE WHEN $1 THEN now() ELSE NULL END WHERE id = $2 RETURNING id, username, disabled_at',
-      [input.disabled, userMatch[1]],
-    );
-    if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
-    if (input.disabled) await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
-    return sendJson(res, 200, { user: { id: Number(rows[0].id), username: rows[0].username, disabled: Boolean(rows[0].disabled_at) } });
+    if (typeof input.role === 'string') {
+      const role = input.role === 'admin' ? 'admin' : input.role === 'user' ? 'user' : null;
+      if (!role) throw new HttpError(400, serverT(userLanguage(admin), 'error.roleInvalid'));
+      if (targetId === Number(admin.id) && role === 'user') {
+        throw new HttpError(400, serverT(userLanguage(admin), 'error.cannotDemoteSelf'));
+      }
+      const { rows } = await query(
+        'UPDATE users SET role = $1 WHERE id = $2 RETURNING id, username, role',
+        [role, targetId],
+      );
+      if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
+      return sendJson(res, 200, { user: { id: Number(rows[0].id), username: rows[0].username, role: rows[0].role } });
+    }
+    throw new HttpError(400, serverT(userLanguage(admin), 'error.disabledBooleanRequired'));
   }
 
   if (userMatch && req.method === 'DELETE') {
@@ -84,6 +103,42 @@ export async function handleAdmin(req, res, pathname) {
     await query('UPDATE users SET recovery_code_hash = $1 WHERE id = $2',
       [await hashSecret(normalizeRecoveryCode(recoveryCode)), rows[0].id]);
     return sendJson(res, 200, { ok: true, mode, recoveryCode });
+  }
+
+  // Renvoi d’un e-mail de réinitialisation par l’admin (icône
+  // enveloppe du panneau) : même jeton à usage unique, valable
+  // 1 heure, que le flux « Mot de passe oublié ». L’admin est
+  // informé quand l’envoi est impossible (pas d’e-mail sur le
+  // compte, SMTP non configuré) : pas de réponse neutre ici, il
+  // agit en connaissance de cause.
+  const resetEmailMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/reset-email$/);
+  if (resetEmailMatch && req.method === 'POST') {
+    const { rows } = await query(
+      'SELECT id, username, email, language FROM users WHERE id = $1',
+      [resetEmailMatch[1]],
+    );
+    if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
+    if (!rows[0].email) throw new HttpError(400, serverT(userLanguage(admin), 'error.noEmailForReset'));
+    if (!smtpConfigured()) throw new HttpError(400, serverT(userLanguage(admin), 'error.smtpNotConfigured'));
+    const token = randomBytes(32).toString('base64url');
+    await query('DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL', [rows[0].id]);
+    await query(
+      `INSERT INTO password_reset_tokens(user_id, token_hash, expires_at)
+       VALUES ($1, $2, now() + ($3 || ' minutes')::interval)`,
+      [rows[0].id, tokenHash(token), String(resetTokenMinutes)],
+    );
+    try {
+      await sendPasswordResetEmail({
+        to: rows[0].email,
+        username: rows[0].username,
+        language: userLanguage(rows[0]),
+        resetUrl: `${appBaseUrl}/reset-password?token=${encodeURIComponent(token)}`,
+      });
+    } catch (error) {
+      console.error('Failed to send the admin password reset email:', error.message || error);
+      throw new HttpError(500, serverT(userLanguage(admin), 'error.internal'));
+    }
+    return sendJson(res, 200, { ok: true });
   }
 
   throw new HttpError(404, serverT(userLanguage(admin), 'error.routeNotFound'));

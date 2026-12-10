@@ -74,6 +74,15 @@ async function act(fn) {
   catch (error) { $('adminError').textContent = error.message; }
 }
 
+let toastTimer = null;
+function showToast(message) {
+  const toast = $('toast');
+  toast.textContent = message;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+}
+
 function actionButton(label, className, handler) {
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -83,13 +92,43 @@ function actionButton(label, className, handler) {
   return btn;
 }
 
+function iconAction(label, symbol, handler, disabled = false) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'icon-action';
+  btn.textContent = symbol;
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.disabled = disabled;
+  btn.addEventListener('click', handler);
+  return btn;
+}
+
+function renderStats() {
+  $('statUsers').textContent = String(users.length);
+  $('statAdmins').textContent = String(users.filter((u) => u.role === 'admin').length);
+  $('statNotes').textContent = String(users.reduce((sum, u) => sum + u.notesCount, 0));
+  $('statShares').textContent = String(users.reduce((sum, u) => sum + u.sharesGiven, 0));
+}
+
 function renderUsers() {
+  renderStats();
   const q = $('search').value.trim().toLowerCase();
   const rows = users.filter((u) => u.username.toLowerCase().includes(q));
   $('usersBody').replaceChildren(...rows.map((user) => {
     const tr = document.createElement('tr');
+    const userCell = document.createElement('td');
+    const userWrap = document.createElement('div');
+    userWrap.className = 'user-cell';
+    const avatar = document.createElement('span');
+    avatar.className = 'avatar';
+    avatar.textContent = user.username.charAt(0).toUpperCase();
+    const name = document.createElement('span');
+    name.textContent = user.username + (me && user.id === me.id ? t('admin.you') : '');
+    userWrap.append(avatar, name);
+    userCell.append(userWrap);
+    tr.append(userCell);
     const cells = [
-      user.username + (me && user.id === me.id ? t('admin.you') : ''),
       user.role === 'admin' ? t('admin.roleAdmin') : t('admin.roleUser'),
       user.disabled ? t('admin.disabled') : t('admin.active'),
       String(user.notesCount),
@@ -102,9 +141,23 @@ function renderUsers() {
       td.textContent = text;
       tr.append(td);
     }
+    const isSelf = me && user.id === me.id;
     const actions = document.createElement('td');
     actions.className = 'actions';
     actions.append(
+      actionButton(user.role === 'admin' ? t('admin.demote') : t('admin.promote'), '', () => act(async () => {
+        if (isSelf) return;
+        if (!confirm(t(user.role === 'admin' ? 'admin.confirmDemote' : 'admin.confirmPromote', { username: user.username }))) return;
+        await api(`/api/admin/users/${user.id}`, {
+          method: 'PATCH', body: JSON.stringify({ role: user.role === 'admin' ? 'user' : 'admin' }),
+        });
+      })),
+      // Icône enveloppe conservée pour le renvoi d’e-mail de
+      // réinitialisation (comme dans le prototype).
+      iconAction(t('admin.resetEmail'), '✉', () => act(async () => {
+        await api(`/api/admin/users/${user.id}/reset-email`, { method: 'POST', body: '{}' });
+        showToast(t('admin.resetEmailSent', { username: user.username }));
+      })),
       actionButton(user.disabled ? t('admin.enable') : t('admin.disable'), '', () => act(async () => {
         if (!user.disabled && !confirm(t('admin.confirmDisable', { username: user.username }))) return;
         await api(`/api/admin/users/${user.id}`, {
@@ -129,6 +182,13 @@ function renderUsers() {
         await api(`/api/admin/users/${user.id}`, { method: 'DELETE' });
       })),
     );
+    // Protection du compte propre : ni rétrogradation, ni
+    // désactivation, ni suppression de soi-même.
+    if (isSelf) {
+      actions.children[0].disabled = true;
+      actions.children[2].disabled = true;
+      actions.children[5].disabled = true;
+    }
     tr.append(actions);
     return tr;
   }));

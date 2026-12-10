@@ -4,134 +4,265 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="app.title">Notave — Vos notes, sous le fedora</title>
-  <meta name="description" data-i18n-content="app.description" content="Notave, l’application de notes en verre dépoli : notes personnelles, partages, étiquettes et corbeille.">
+  <meta name="description" data-i18n-content="app.description" content="Notave, l’application de notes Material 3 : notes personnelles, partages, étiquettes et corbeille.">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div class="aurora" aria-hidden="true"></div>
-  <main class="shell">
-    <header class="topbar glass">
-      <div class="brand-lockup"><svg class="fedora-logo small" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
-          <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
-          <path d="M33 52 C35 31 42 16 60 16 C78 16 85 31 87 52 C74 58 46 58 33 52 Z" fill="#211522" stroke="rgba(255,255,255,.28)"/>
-          <path d="M46 19 C52 25 68 25 74 19 C68 15 52 15 46 19 Z" fill="#120b14"/>
-          <path d="M34.5 44 C47 50 73 50 85.5 44 L87 52 C74 58 46 58 33 52 Z" fill="#7a1f35"/>
-        </svg><div><p class="eyebrow">Notave</p><h1 data-i18n="app.myNotes">Mes notes</h1></div></div>
-      <div id="sessionBox" class="session hidden">
-        <span id="currentUser"></span>
-        <label class="lang-picker"><span class="visually-hidden" data-i18n="app.language">Langue</span><select id="languageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label>
-        <a id="adminLink" class="btn ghost hidden" href="/admin" data-i18n="app.admin">Admin</a>
-        <button id="accountBtn" class="btn ghost" type="button" data-i18n="app.account">Mon compte</button>
-        <button id="logoutBtn" class="btn ghost" type="button" data-i18n="app.logout">Déconnexion</button>
-      </div>
-    </header>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div class="app-shell" id="appShell">
+    <nav class="rail" id="rail" data-i18n-aria-label="nav.main" aria-label="Navigation principale">
+      <button id="railFab" class="fab rail-fab" type="button" data-i18n-aria-label="notes.new" aria-label="Nouvelle note">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button class="rail-nav active" type="button" data-nav="notes">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z"/></svg></span>
+        <span data-i18n="nav.notes">Notes</span>
+      </button>
+      <button class="rail-nav" type="button" data-nav="shared">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v10m0 0l-4-4m4 4l4-4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></span>
+        <span data-i18n="nav.shared">Partagées</span>
+      </button>
+      <button class="rail-nav" type="button" data-nav="trash">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg></span>
+        <span data-i18n="nav.trash">Corbeille</span>
+      </button>
+      <a class="rail-nav hidden" id="railAdmin" href="/admin">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/></svg></span>
+        <span data-i18n="nav.admin">Admin</span>
+      </a>
+      <button class="rail-nav" type="button" data-nav="settings">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></span>
+        <span data-i18n="nav.settings">Paramètres</span>
+      </button>
+      <span class="rail-spacer"></span>
+      <button id="railAvatar" class="avatar" type="button" data-i18n-aria-label="nav.settings" aria-label="Paramètres">M</button>
+    </nav>
 
-    <section id="authView" class="auth glass">
-      <div class="lang-picker auth-lang"><label><span data-i18n="app.language">Langue</span><select id="authLanguageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label></div>
-      <div class="auth-brand">
-        <svg class="fedora-logo" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
-          <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
-          <path d="M33 52 C35 31 42 16 60 16 C78 16 85 31 87 52 C74 58 46 58 33 52 Z" fill="#211522" stroke="rgba(255,255,255,.28)"/>
-          <path d="M46 19 C52 25 68 25 74 19 C68 15 52 15 46 19 Z" fill="#120b14"/>
-          <path d="M34.5 44 C47 50 73 50 85.5 44 L87 52 C74 58 46 58 33 52 Z" fill="#7a1f35"/>
-        </svg>
-        <p class="auth-wordmark">Notave</p>
-        <p class="auth-tagline" data-i18n="app.tagline">Vos notes, sous le fedora.</p>
-      </div>
-      <h2 id="authTitle">Connexion</h2>
-      <p id="authIntro" class="muted">Retrouvez vos notes et celles partagées avec vous.</p>
-      <form id="authForm">
-        <label id="usernameLabel">Nom d’utilisateur<input id="username" autocomplete="username" required minlength="3" maxlength="40"></label>
-        <label id="emailLabel" class="hidden">Adresse e-mail (optionnel)<span class="email-field"><input id="email" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"><span id="emailSuggest" class="email-suggest hidden"></span></span></label>
-        <label id="passwordLabel">Mot de passe<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
-        <label id="recoveryLabel" class="hidden">Code de récupération<input id="recoveryCode" autocomplete="off" data-i18n-placeholder="auth.recoveryPlaceholder" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
-        <p id="authError" class="error" role="alert"></p>
-        <p id="authOk" class="ok" role="status"></p>
-        <button id="authSubmit" class="btn primary wide" type="submit">Se connecter</button>
-      </form>
-      <div class="auth-links">
-        <button id="toggleAuth" class="link" type="button">Pas encore de compte ? S’inscrire</button>
-        <button id="toggleReset" class="link" type="button">Mot de passe oublié ?</button>
-        <button id="toggleRecovery" class="link hidden" type="button" data-i18n="auth.useRecovery">Utiliser mon code de récupération</button>
-      </div>
-    </section>
+    <div class="app-main">
+      <header class="topbar">
+        <div class="brand-lockup"><svg class="fedora-logo" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
+            <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
+            <path d="M33 52 C35 31 42 16 60 16 C78 16 85 31 87 52 C74 58 46 58 33 52 Z" fill="#211522" stroke="rgba(255,255,255,.28)"/>
+            <path d="M46 19 C52 25 68 25 74 19 C68 15 52 15 46 19 Z" fill="#120b14"/>
+            <path d="M34.5 44 C47 50 73 50 85.5 44 L87 52 C74 58 46 58 33 52 Z" fill="#7a1f35"/>
+          </svg><div><p class="eyebrow">Notave</p><h1 id="viewTitle" data-i18n="app.myNotes">Mes notes</h1></div></div>
+        <span class="spacer"></span>
+        <button id="langChip" class="lang-chip" type="button" data-i18n-aria-label="app.language" aria-label="Langue">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/></svg>
+          <span id="langChipLabel">FR</span>
+        </button>
+        <button id="logoutBtn" class="icon-btn hidden" type="button" data-i18n-title="app.logout" data-i18n-aria-label="app.logout" title="Déconnexion" aria-label="Déconnexion">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4M6 12h10"/></svg>
+        </button>
+      </header>
 
-    <section id="recoveryView" class="auth glass hidden">
-      <h2 data-i18n="recovery.title">Votre code de récupération</h2>
-      <p class="muted" data-i18n-html="recovery.intro">Notez ce code en lieu sûr : il ne sera <strong>plus jamais affiché</strong>. Il permet de réinitialiser votre mot de passe en cas d’oubli.</p>
-      <p id="recoveryCodeDisplay" class="recovery-code"></p>
-      <button id="copyRecoveryBtn" class="btn wide" type="button" data-i18n="recovery.copy">Copier le code</button>
-      <button id="recoveryDoneBtn" class="btn primary wide" type="button" data-i18n="recovery.done">Je l’ai noté, continuer</button>
-    </section>
+      <main>
+        <section id="authView" class="auth">
+          <div class="auth-lang"><label><span data-i18n="app.language">Langue</span><select id="authLanguageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label></div>
+          <div class="auth-brand">
+            <svg class="fedora-logo" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
+              <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
+              <path d="M33 52 C35 31 42 16 60 16 C78 16 85 31 87 52 C74 58 46 58 33 52 Z" fill="#211522" stroke="rgba(255,255,255,.28)"/>
+              <path d="M46 19 C52 25 68 25 74 19 C68 15 52 15 46 19 Z" fill="#120b14"/>
+              <path d="M34.5 44 C47 50 73 50 85.5 44 L87 52 C74 58 46 58 33 52 Z" fill="#7a1f35"/>
+            </svg>
+            <p class="auth-wordmark">Notave</p>
+            <p class="auth-tagline" data-i18n="app.tagline">Vos notes, sous le fedora.</p>
+          </div>
+          <h2 id="authTitle">Connexion</h2>
+          <p id="authIntro" class="muted">Retrouvez vos notes et celles partagées avec vous.</p>
+          <form id="authForm">
+            <label id="usernameLabel">Nom d’utilisateur<input id="username" autocomplete="username" required minlength="3" maxlength="40"></label>
+            <label id="emailLabel" class="hidden">Adresse e-mail (optionnel)<span class="email-field"><input id="email" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"><span id="emailSuggest" class="email-suggest hidden"></span></span></label>
+            <label id="passwordLabel">Mot de passe<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
+            <label id="recoveryLabel" class="hidden">Code de récupération<input id="recoveryCode" autocomplete="off" data-i18n-placeholder="auth.recoveryPlaceholder" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
+            <p id="authError" class="error" role="alert"></p>
+            <p id="authOk" class="ok" role="status"></p>
+            <button id="authSubmit" class="btn primary wide" type="submit">Se connecter</button>
+          </form>
+          <div class="auth-links">
+            <button id="toggleAuth" class="link" type="button">Pas encore de compte ? S’inscrire</button>
+            <button id="toggleReset" class="link" type="button">Mot de passe oublié ?</button>
+            <button id="toggleRecovery" class="link hidden" type="button" data-i18n="auth.useRecovery">Utiliser mon code de récupération</button>
+          </div>
+        </section>
 
-    <section id="appView" class="hidden">
-      <div class="toolbar glass">
-        <input id="search" type="search" data-i18n-placeholder="notes.searchPlaceholder" placeholder="Rechercher dans les notes…" data-i18n-aria-label="notes.searchPlaceholder" aria-label="Rechercher">
-        <button id="trashBtn" class="btn ghost" type="button" data-i18n="notes.trash">Corbeille</button>
-        <button id="newNoteBtn" class="btn primary" type="button" data-i18n="notes.new">＋ Nouvelle note</button>
-      </div>
-      <div id="tagFilters" class="chips tag-filters" aria-label="Filtrer par étiquette" data-i18n-aria-label="notes.filterByTag"></div>
-      <h2 class="section-title" data-i18n="notes.mine">Mes notes</h2>
-      <div id="mine" class="grid"></div>
-      <p id="mineEmpty" class="empty glass hidden" data-i18n="notes.mineEmpty">Aucune note pour le moment.</p>
-      <h2 class="section-title" data-i18n="notes.sharedWithMe">Partagées avec moi</h2>
-      <div id="shared" class="grid"></div>
-      <p id="sharedEmpty" class="empty glass hidden" data-i18n="notes.sharedEmpty">Aucune note partagée avec vous.</p>
-      <section id="trashView" class="hidden">
-        <h2 class="section-title" data-i18n="trash.title">Corbeille</h2>
-        <p class="muted" data-i18n="trash.intro">Les notes supprimées sont conservées 30 jours, puis effacées définitivement.</p>
-        <div id="trash" class="grid"></div>
-        <p id="trashEmpty" class="empty glass hidden" data-i18n="trash.empty">La corbeille est vide.</p>
-      </section>
-    </section>
-  </main>
+        <section id="recoveryView" class="auth hidden">
+          <h2 data-i18n="recovery.title">Votre code de récupération</h2>
+          <p class="muted" data-i18n-html="recovery.intro">Notez ce code en lieu sûr : il ne sera <strong>plus jamais affiché</strong>. Il permet de réinitialiser votre mot de passe en cas d’oubli.</p>
+          <p id="recoveryCodeDisplay" class="recovery-code"></p>
+          <button id="copyRecoveryBtn" class="btn wide" type="button" data-i18n="recovery.copy">Copier le code</button>
+          <button id="recoveryDoneBtn" class="btn primary wide" type="button" data-i18n="recovery.done">Je l’ai noté, continuer</button>
+        </section>
 
-  <dialog id="accountDialog" class="glass-dialog">
-    <div class="dialog-head">
-      <h2 data-i18n="account.title">Mon compte</h2>
-      <button id="closeAccount" class="icon-btn" type="button" data-i18n-aria-label="editor.close" aria-label="Fermer">×</button>
+        <div id="appViews" class="hidden">
+          <section id="view-notes" class="view">
+            <div class="search-row">
+              <input id="search" type="search" data-i18n-placeholder="notes.searchPlaceholder" placeholder="Rechercher une note" data-i18n-aria-label="notes.searchPlaceholder" aria-label="Rechercher">
+            </div>
+            <p class="search-hint muted" data-i18n="notes.searchHint">Recherche insensible aux accents.</p>
+            <div id="tagFilters" class="chips tag-filters" aria-label="Filtrer par étiquette" data-i18n-aria-label="notes.filterByTag"></div>
+            <h2 class="section-title" data-i18n="notes.mine">Mes notes</h2>
+            <div id="mine" class="grid"></div>
+            <p id="mineEmpty" class="empty hidden" data-i18n="notes.mineEmpty">Aucune note pour le moment.</p>
+            <h2 class="section-title" data-i18n="notes.sharedWithMe">Partagées avec moi</h2>
+            <div id="shared" class="grid"></div>
+            <p id="sharedEmpty" class="empty hidden" data-i18n="notes.sharedEmpty">Aucune note partagée avec vous.</p>
+          </section>
+
+          <section id="view-shared" class="view hidden">
+            <h2 class="section-title" data-i18n="shared.byMe">Partagées par moi</h2>
+            <div id="sharedByMe" class="grid"></div>
+            <p id="sharedByMeEmpty" class="empty hidden" data-i18n="shared.byMeEmpty">Vous n’avez partagé aucune note.</p>
+            <h2 class="section-title" data-i18n="notes.sharedWithMe">Partagées avec moi</h2>
+            <div id="sharedWithMe" class="grid"></div>
+            <p id="sharedWithMeEmpty" class="empty hidden" data-i18n="notes.sharedEmpty">Aucune note partagée avec vous.</p>
+          </section>
+
+          <section id="view-trash" class="view hidden">
+            <h2 class="section-title" data-i18n="trash.title">Corbeille</h2>
+            <p class="muted" data-i18n="trash.intro">Les notes supprimées sont conservées 30 jours, puis effacées définitivement.</p>
+            <div id="trash" class="grid"></div>
+            <p id="trashEmpty" class="empty hidden" data-i18n="trash.empty">La corbeille est vide.</p>
+          </section>
+
+          <section id="view-settings" class="view hidden">
+            <nav class="settings-nav" aria-label="Sections des paramètres" data-i18n-aria-label="settings.navLabel">
+              <a class="btn ghost small" href="#settings-profile" data-i18n="settings.profile">Profil</a>
+              <a class="btn ghost small" href="#settings-appearance" data-i18n="settings.appearance">Apparence</a>
+              <a class="btn ghost small" href="#settings-language" data-i18n="settings.language">Langue</a>
+              <a class="btn ghost small" href="#settings-security" data-i18n="settings.security">Sécurité</a>
+              <a class="btn ghost small" href="#settings-sessions" data-i18n="settings.sessions">Sessions</a>
+              <a class="btn ghost small" href="#settings-data" data-i18n="settings.data">Mes données</a>
+              <a class="btn ghost small" href="#settings-danger" data-i18n="settings.danger">Zone sensible</a>
+            </nav>
+
+            <div class="settings-card" id="settings-profile">
+              <h3 data-i18n="settings.profile">Profil</h3>
+              <div class="profile-row">
+                <span id="profileAvatar" class="avatar" aria-hidden="true">M</span>
+                <div><strong id="profileUsername"></strong><p class="muted" id="profileEmail"></p></div>
+              </div>
+              <form id="changeEmailForm">
+                <h3 data-i18n="account.email">Adresse e-mail</h3>
+                <p class="muted" data-i18n="account.emailIntro">Optionnelle : elle permet de réinitialiser votre mot de passe par e-mail. Laissez vide pour la retirer.</p>
+                <label><span data-i18n="account.emailLabel">Adresse e-mail</span><span class="email-field"><input id="accountEmail" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"><span id="accountEmailSuggest" class="email-suggest hidden"></span></span></label>
+                <label><span data-i18n="account.emailPassword">Mot de passe</span><input id="emailPassword" type="password" autocomplete="current-password" required></label>
+                <button class="btn primary" type="submit" data-i18n="account.emailSubmit">Enregistrer l’e-mail</button>
+              </form>
+            </div>
+
+            <div class="settings-card" id="settings-appearance">
+              <h3 data-i18n="settings.appearance">Apparence</h3>
+              <h3 data-i18n="account.color">Couleur</h3>
+              <p class="muted" data-i18n="account.colorIntro">Teinte de l’interface, appliquée immédiatement et enregistrée sur votre compte.</p>
+              <div id="colorSwatches" class="color-grid" role="group" aria-label="Couleur" data-i18n-aria-label="account.color"></div>
+              <p id="colorSaved" class="ok" role="status"></p>
+              <h3 data-i18n="settings.theme">Thème</h3>
+              <div class="segmented" id="themeSeg" role="group" aria-label="Thème" data-i18n-aria-label="settings.theme">
+                <button type="button" data-theme="light" data-i18n="settings.themeLight">Clair</button>
+                <button type="button" data-theme="dark" data-i18n="settings.themeDark">Sombre</button>
+                <button type="button" data-theme="auto" data-i18n="settings.themeAuto">Auto</button>
+              </div>
+            </div>
+
+            <div class="settings-card" id="settings-language">
+              <h3 data-i18n="settings.language">Langue</h3>
+              <div class="segmented" id="langSeg" role="group" aria-label="Langue" data-i18n-aria-label="app.language">
+                <button type="button" data-lang="fr">Français</button>
+                <button type="button" data-lang="en">English</button>
+              </div>
+            </div>
+
+            <div class="settings-card" id="settings-security">
+              <h3 data-i18n="settings.security">Sécurité</h3>
+              <form id="changePasswordForm">
+                <h3 data-i18n="account.changePassword">Changer le mot de passe</h3>
+                <label><span data-i18n="account.currentPassword">Mot de passe actuel</span><input id="currentPassword" type="password" autocomplete="current-password" required></label>
+                <label><span data-i18n="account.newPassword">Nouveau mot de passe</span><input id="newPassword" type="password" autocomplete="new-password" required minlength="8"></label>
+                <button class="btn primary" type="submit" data-i18n="account.changePasswordSubmit">Changer le mot de passe</button>
+              </form>
+              <form id="regenRecoveryForm">
+                <h3 data-i18n="account.recovery">Code de récupération</h3>
+                <p class="muted" data-i18n="account.recoveryIntro">Génère un nouveau code et invalide l’ancien. Il sera affiché une seule fois.</p>
+                <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="regenPassword" type="password" autocomplete="current-password" required></label>
+                <p id="newRecoveryCode" class="recovery-code hidden"></p>
+                <div class="export-actions">
+                  <button id="copyNewRecoveryBtn" class="btn hidden" type="button" data-i18n="recovery.copy">Copier le code</button>
+                  <button id="hideNewRecoveryBtn" class="btn ghost hidden" type="button" data-i18n="account.recoveryHide">Masquer</button>
+                </div>
+                <button class="btn" type="submit" data-i18n="account.recoverySubmit">Régénérer le code</button>
+              </form>
+              <div class="twofa-row">
+                <strong data-i18n="settings.twofa">Vérification en deux étapes</strong>
+                <span class="badge" data-i18n="settings.twofaSoon">En préparation</span>
+              </div>
+              <p class="muted" data-i18n="settings.twofaIntro">La double authentification arrivera dans une prochaine mise à jour.</p>
+            </div>
+
+            <div class="settings-card" id="settings-sessions">
+              <h3 data-i18n="settings.sessions">Sessions</h3>
+              <p class="muted" data-i18n="settings.sessionsIntro">Appareils et navigateurs connectés à votre compte. Fermer une session la déconnecte immédiatement.</p>
+              <div id="sessionList"></div>
+              <p id="sessionsEmpty" class="empty hidden" data-i18n="settings.sessionsEmpty">Aucune autre session active.</p>
+            </div>
+
+            <div class="settings-card" id="settings-data">
+              <h3 data-i18n="settings.data">Mes données</h3>
+              <h4 data-i18n="account.export">Exporter mes notes</h4>
+              <p class="muted" data-i18n="account.exportIntro">Télécharge toutes les notes auxquelles vous avez accès, hors corbeille, partages inclus.</p>
+              <div class="export-actions">
+                <a class="btn" href="/api/notes/export?format=md" download data-i18n="account.exportMd">Exporter (.md)</a>
+                <a class="btn" href="/api/notes/export?format=json" download data-i18n="account.exportJson">Exporter (.json)</a>
+              </div>
+            </div>
+
+            <div class="settings-card danger-zone" id="settings-danger">
+              <h3 data-i18n="settings.danger">Zone sensible</h3>
+              <form id="deleteAccountForm">
+                <p class="muted" data-i18n="settings.deleteIntro">Supprime définitivement votre compte, vos notes et vos partages. Cette action est irréversible.</p>
+                <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="deletePassword" type="password" autocomplete="current-password" required></label>
+                <button class="btn danger" type="submit" data-i18n="settings.deleteAccount">Supprimer mon compte</button>
+              </form>
+              <div class="export-actions">
+                <button id="logoutBtnSettings" class="btn" type="button" data-i18n="app.logout">Déconnexion</button>
+              </div>
+            </div>
+            <p id="settingsError" class="error" role="alert"></p>
+            <p id="settingsOk" class="ok" role="status"></p>
+          </section>
+        </div>
+      </main>
     </div>
-    <form id="changePasswordForm">
-      <h3 data-i18n="account.changePassword">Changer le mot de passe</h3>
-      <label><span data-i18n="account.currentPassword">Mot de passe actuel</span><input id="currentPassword" type="password" autocomplete="current-password" required></label>
-      <label><span data-i18n="account.newPassword">Nouveau mot de passe</span><input id="newPassword" type="password" autocomplete="new-password" required minlength="8"></label>
-      <button class="btn primary" type="submit" data-i18n="account.changePasswordSubmit">Changer le mot de passe</button>
-    </form>
-    <form id="changeEmailForm">
-      <h3 data-i18n="account.email">Adresse e-mail</h3>
-      <p class="muted" data-i18n="account.emailIntro">Optionnelle : elle permet de réinitialiser votre mot de passe par e-mail. Laissez vide pour la retirer.</p>
-      <label><span data-i18n="account.emailLabel">Adresse e-mail</span><span class="email-field"><input id="accountEmail" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"><span id="accountEmailSuggest" class="email-suggest hidden"></span></span></label>
-      <label><span data-i18n="account.emailPassword">Mot de passe</span><input id="emailPassword" type="password" autocomplete="current-password" required></label>
-      <button class="btn primary" type="submit" data-i18n="account.emailSubmit">Enregistrer l’e-mail</button>
-    </form>
-    <form id="regenRecoveryForm">
-      <h3 data-i18n="account.recovery">Code de récupération</h3>
-      <p class="muted" data-i18n="account.recoveryIntro">Génère un nouveau code et invalide l’ancien. Il sera affiché une seule fois.</p>
-      <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="regenPassword" type="password" autocomplete="current-password" required></label>
-      <p id="newRecoveryCode" class="recovery-code hidden"></p>
-      <button class="btn" type="submit" data-i18n="account.recoverySubmit">Régénérer le code</button>
-    </form>
-    <section class="account-export">
-      <h3 data-i18n="account.language">Langue</h3>
-      <label class="lang-picker"><select id="accountLanguageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label>
-    </section>
-    <section class="account-export">
-      <h3 data-i18n="account.color">Couleur</h3>
-      <p class="muted" data-i18n="account.colorIntro">Teinte de l’interface, appliquée immédiatement et enregistrée sur votre compte.</p>
-      <div id="colorSwatches" class="color-swatches" role="group" aria-label="Couleur" data-i18n-aria-label="account.color"></div>
-      <p id="colorSaved" class="ok" role="status"></p>
-    </section>
-    <section class="account-export">
-      <h3 data-i18n="account.export">Exporter mes notes</h3>
-      <p class="muted" data-i18n="account.exportIntro">Télécharge toutes les notes auxquelles vous avez accès, hors corbeille, partages inclus.</p>
-      <div class="export-actions">
-        <a class="btn ghost" href="/api/notes/export?format=md" download data-i18n="account.exportMd">Exporter (.md)</a>
-        <a class="btn ghost" href="/api/notes/export?format=json" download data-i18n="account.exportJson">Exporter (.json)</a>
-      </div>
-    </section>
-    <p id="accountError" class="error" role="alert"></p>
-    <p id="accountOk" class="ok" role="status"></p>
-  </dialog>
+
+    <nav class="nav-bar" id="navBar" data-i18n-aria-label="nav.main" aria-label="Navigation principale">
+      <button class="rail-nav active" type="button" data-nav="notes">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z"/></svg></span>
+        <span data-i18n="nav.notes">Notes</span>
+      </button>
+      <button class="rail-nav" type="button" data-nav="shared">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v10m0 0l-4-4m4 4l4-4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></span>
+        <span data-i18n="nav.shared">Partagées</span>
+      </button>
+      <button class="rail-nav" type="button" data-nav="trash">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg></span>
+        <span data-i18n="nav.trash">Corbeille</span>
+      </button>
+      <a class="rail-nav hidden" id="navAdmin" href="/admin">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/></svg></span>
+        <span data-i18n="nav.admin">Admin</span>
+      </a>
+      <button class="rail-nav" type="button" data-nav="settings">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></span>
+        <span data-i18n="nav.settings">Paramètres</span>
+      </button>
+    </nav>
+
+    <button id="fab" class="fab fab-floating" type="button" data-i18n-aria-label="notes.new" aria-label="Nouvelle note">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span class="fab-label" data-i18n="notes.new">＋ Nouvelle note</span>
+    </button>
+  </div>
 
   <dialog id="editor" class="glass-dialog">
     <form id="editorForm" method="dialog">
@@ -139,7 +270,7 @@
         <h2 id="editorTitle">Nouvelle note</h2>
         <button id="closeEditor" class="icon-btn" type="button" data-i18n-aria-label="editor.close" aria-label="Fermer">×</button>
       </div>
-      <input id="noteTitle" maxlength="200" data-i18n-placeholder="editor.titlePlaceholder" placeholder="Titre">
+      <textarea id="noteTitle" rows="1" maxlength="200" data-i18n-placeholder="editor.titlePlaceholder" placeholder="Titre" data-i18n-aria-label="editor.titlePlaceholder" aria-label="Titre"></textarea>
       <div id="mdToolbar" class="md-toolbar" role="toolbar" aria-label="Barre d’outils Markdown" data-i18n-aria-label="editor.mdToolbarLabel">
         <button type="button" class="md-btn" data-md="bold" title="Gras" data-i18n-title="editor.mdBold" aria-label="Gras" data-i18n-aria-label="editor.mdBold"><b>B</b></button>
         <button type="button" class="md-btn" data-md="italic" title="Italique" data-i18n-title="editor.mdItalic" aria-label="Italique" data-i18n-aria-label="editor.mdItalic"><i>I</i></button>
@@ -160,6 +291,7 @@
         <button type="button" class="md-btn" data-md="hr" title="Séparateur" data-i18n-title="editor.mdHr" aria-label="Séparateur" data-i18n-aria-label="editor.mdHr">—</button>
       </div>
       <textarea id="noteBody" rows="12" maxlength="50000" data-i18n-placeholder="editor.bodyPlaceholder" placeholder="Écrivez votre note… (Markdown léger accepté : **gras**, # titre, - [ ] tâche)"></textarea>
+      <div class="editor-meta muted"><span id="wordCount"></span><span id="lastSaved"></span></div>
       <div class="preview-box">
         <button id="previewBtn" class="btn ghost small" type="button" data-i18n="editor.previewShow">Aperçu Markdown</button>
         <div id="notePreview" class="md-preview hidden" aria-label="Aperçu Markdown" data-i18n-aria-label="editor.previewLabel"></div>
@@ -179,10 +311,10 @@
       <p id="saveStatus" class="save-status muted" role="status" aria-live="polite"></p>
       <div id="shareBox" class="share-box hidden">
         <h3 data-i18n="editor.share">Partage</h3>
+        <p class="share-mode-text" data-i18n="editor.shareAddPerson">Nom d’utilisateur ou adresse e-mail complète</p>
         <div id="sharedWith" class="chips"></div>
         <div class="share-search">
           <input id="shareUsername" type="search" autocomplete="off" data-i18n-placeholder="editor.searchUserPlaceholder" placeholder="Rechercher un utilisateur à ajouter…">
-          <p class="muted share-hint" data-i18n="editor.shareEmailHint">Vous pouvez aussi saisir une adresse e-mail renseignée sur le compte.</p>
           <div id="shareResults" class="share-results" aria-live="polite"></div>
         </div>
       </div>

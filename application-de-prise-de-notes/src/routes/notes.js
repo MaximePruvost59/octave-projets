@@ -9,6 +9,8 @@ import { HttpError, cleanEmail, cleanUsername } from '../auth.js';
 import { readJson, sendJson } from '../http.js';
 import { publicUser } from '../sessions.js';
 import { serverT, userLanguage } from '../i18n.js';
+import { sendShareNotificationEmail, smtpConfigured } from '../mailer.js';
+import { appBaseUrl } from '../config.js';
 import {
   NOTE_SELECT, cleanNote, normalizeTag, replaceNoteTags,
   purgeExpiredTrash, noteRow, getAccessibleNote,
@@ -250,19 +252,43 @@ if (shareMatch && req.method === 'POST') {
   if (typeof input.email === 'string' && input.email.trim()) {
     const email = cleanEmail(input.email, userLanguage(user));
     ({ rows } = await query(
-      'SELECT id, username FROM users WHERE email_normalized = $1 AND disabled_at IS NULL',
+      'SELECT id, username, email, language FROM users WHERE email_normalized = $1 AND disabled_at IS NULL',
       [email.toLowerCase()],
     ));
   } else {
     const username = cleanUsername(input.username, userLanguage(user));
     ({ rows } = await query(
-      'SELECT id, username FROM users WHERE username_normalized = $1 AND disabled_at IS NULL',
+      'SELECT id, username, email, language FROM users WHERE username_normalized = $1 AND disabled_at IS NULL',
       [username.toLowerCase()],
     ));
   }
   if (!rows[0]) throw new HttpError(404, serverT(userLanguage(user), 'error.userNotFound'));
   if (Number(rows[0].id) === Number(user.id)) throw new HttpError(400, serverT(userLanguage(user), 'error.alreadyOwner'));
-  await query('INSERT INTO note_shares(note_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [note.id, rows[0].id]);
+  // Notification par e-mail uniquement quand le partage est nouveau
+  // (pas de renvoi si la note était déjà partagée) et que le
+  // destinataire a renseigné une adresse. Un échec d’envoi ne fait
+  // jamais échouer le partage : il est journalisé, c’est tout.
+  const alreadyShared = await query(
+    'SELECT 1 FROM note_shares WHERE note_id = $1 AND user_id = $2',
+    [note.id, rows[0].id],
+  );
+  if (!alreadyShared.rows.length) {
+    await query('INSERT INTO note_shares(note_id, user_id) VALUES ($1,$2)', [note.id, rows[0].id]);
+    if (rows[0].email && smtpConfigured()) {
+      try {
+        await sendShareNotificationEmail({
+          to: rows[0].email,
+          sharerUsername: user.username,
+          recipientUsername: rows[0].username,
+          noteTitle: note.title || '',
+          appUrl: appBaseUrl,
+          language: userLanguage(rows[0]),
+        });
+      } catch (error) {
+        console.error('Failed to send the share notification email:', error.message || error);
+      }
+    }
+  }
   return sendJson(res, 201, { user: { id: Number(rows[0].id), username: rows[0].username } });
 }
 

@@ -24,5 +24,6 @@ export const sessionDays = Number(process.env.SESSION_DAYS || 30);
 // pouvoir concaténer « /reset-password?... » sans doublon.
 export const appBaseUrl = (process.env.APP_BASE_URL || `http://localhost:${port}`).replace(/\/+$/, '');
 
-// Durée de vie d’un lien de réinitialisation par e-mail.
-export const resetTokenMinutes = 30;
+// Durée de vie d’un lien de réinitialisation par e-mail : 1 heure,
+// comme indiqué dans l’e-mail (gabarit Material 3 validé).
+export const resetTokenMinutes = 60;

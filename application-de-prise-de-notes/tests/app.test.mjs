@@ -395,7 +395,7 @@ test('forgot-password : réponse neutre, e-mail capturé, ancien jeton invalidé
   let mails = await capturedMails();
   assert.equal(mails.length, 1);
   assert.equal(mails[0].to, carolEmail);
-  assert.equal(mails[0].subject, 'Réinitialise ton mot de passe — Notave');
+  assert.equal(mails[0].subject, 'Réinitialisez votre mot de passe Notave');
   const firstToken = tokenFromMail(mails[0]);
 
   // Deuxième demande (par e-mail, casse libre) : le premier jeton tombe.
@@ -915,13 +915,14 @@ test('historique : plafond de 20 versions', async () => {
 test('interface : aperçu Markdown, export et historique servis', async () => {
   const html = await (await fetch(`${base}/`)).text();
   assert.match(html, /Aperçu Markdown/);
-  // L'export vit dans les options du compte, pas dans la barre d'outils.
-  const toolbar = html.slice(html.indexOf('class="toolbar'), html.indexOf('id="tagFilters"'));
+  // L'export vit dans les paramètres (« Mes données »), pas dans la
+  // barre d'outils de la liste.
+  const toolbar = html.slice(html.indexOf('class="search-row'), html.indexOf('id="tagFilters"'));
   assert.doesNotMatch(toolbar, /Exporter/);
-  const account = html.slice(html.indexOf('id="accountDialog"'), html.indexOf('id="editor"'));
-  assert.match(account, /Exporter mes notes/);
-  assert.match(account, /Exporter \(\.md\)/);
-  assert.match(account, /Exporter \(\.json\)/);
+  const settings = html.slice(html.indexOf('id="settings-data"'), html.indexOf('id="settings-danger"'));
+  assert.match(settings, /Exporter mes notes/);
+  assert.match(settings, /Exporter \(\.md\)/);
+  assert.match(settings, /Exporter \(\.json\)/);
   assert.match(html, /Historique des versions/);
   const md = await fetch(`${base}/markdown.js`);
   assert.equal(md.status, 200);
@@ -1058,9 +1059,9 @@ test('langue : e-mail de reset en anglais quand le compte est en anglais', async
   assert.equal(mails.length, before + 1);
   const mail = mails[mails.length - 1];
   assert.equal(mail.to, email);
-  assert.equal(mail.subject, 'Reset your password — Notave');
+  assert.equal(mail.subject, 'Reset your Notave password');
   assert.match(mail.text, /Hello langmail_/);
-  assert.match(mail.html, />Choose a new password<\/a>/);
+  assert.match(mail.html, />Reset my password<\/a>/);
   for (const french of ['Réinitialise', 'Bonjour', 'mot de passe', 'une seule fois', 'À très vite']) {
     assert.ok(!mail.text.includes(french), `texte: ${french}`);
     assert.ok(!mail.html.includes(french), `html: ${french}`);
@@ -1069,7 +1070,7 @@ test('langue : e-mail de reset en anglais quand le compte est en anglais', async
   await request('/api/auth/language', { method: 'POST', cookie, body: { language: 'fr' } });
   await request('/api/auth/forgot-password', { method: 'POST', body: { identifier: name } });
   const frMail = (await capturedMails()).at(-1);
-  assert.equal(frMail.subject, 'Réinitialise ton mot de passe — Notave');
+  assert.equal(frMail.subject, 'Réinitialisez votre mot de passe Notave');
   assert.match(frMail.text, /Bonjour langmail_/);
 });
 
@@ -1091,8 +1092,10 @@ test('langue : export Markdown dans la langue du compte', async () => {
 test('interface : sélecteur de langue et module i18n servis', async () => {
   const html = await (await fetch(`${base}/`)).text();
   assert.match(html, /id="authLanguageSelect"/);
-  assert.match(html, /id="languageSelect"/);
-  assert.match(html, /id="accountLanguageSelect"/);
+  // La bascule de langue de l’en-tête est une puce cliquable FR/EN
+  // (refonte Material 3), plus un sélecteur dans les paramètres.
+  assert.match(html, /id="langChip"/);
+  assert.match(html, /id="langSeg"/);
   assert.match(html, /<option value="en">English<\/option>/);
   const i18n = await fetch(`${base}/i18n.js`);
   assert.equal(i18n.status, 200);
@@ -1206,4 +1209,220 @@ test('interface : fichiers couleur et domaines servis, barre Markdown présente'
   const app = await (await fetch(`${base}/app.js`)).text();
   assert.match(app, /applyMarkdownAction/);
   assert.match(app, /\/api\/auth\/color/);
+});
+
+// --- Refonte Material 3 : sessions, rôles admin, reset-email, suppression de compte ---
+
+test('sessions : liste, révocation d’une autre session, protection de la courante', async () => {
+  const name = `sessuser_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const cookie1 = reg.cookie;
+  const login2 = await request('/api/auth/login', { method: 'POST', body: { username: name, password } });
+  assert.equal(login2.status, 200);
+  const cookie2 = login2.cookie;
+
+  const list = await request('/api/auth/sessions', { cookie: cookie2 });
+  assert.equal(list.status, 200);
+  assert.equal(list.data.sessions.length, 2);
+  assert.equal(list.data.sessions.filter((s) => s.current).length, 1);
+  const other = list.data.sessions.find((s) => !s.current);
+  const current = list.data.sessions.find((s) => s.current);
+  assert.ok(other.id && other.createdAt && other.expiresAt);
+
+  // La session courante ne peut pas être fermée depuis la liste.
+  assert.equal((await request(`/api/auth/sessions/${current.id}`, { method: 'DELETE', cookie: cookie2 })).status, 400);
+  assert.equal((await request('/api/auth/sessions/999999999', { method: 'DELETE', cookie: cookie2 })).status, 404);
+  assert.equal((await request('/api/auth/sessions')).status, 401);
+
+  const revoked = await request(`/api/auth/sessions/${other.id}`, { method: 'DELETE', cookie: cookie2 });
+  assert.equal(revoked.status, 200);
+  assert.equal(revoked.data.ok, true);
+  assert.equal((await request('/api/me', { cookie: cookie1 })).status, 401);
+  assert.equal((await request('/api/me', { cookie: cookie2 })).status, 200);
+  assert.equal((await request('/api/auth/sessions', { cookie: cookie2 })).data.sessions.length, 1);
+});
+
+test('admin : promouvoir puis rétrograder, protection de l’auto-rétrogradation', async () => {
+  const name = `roleuser_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const id = reg.data.user.id;
+  const cookie = reg.cookie;
+
+  // Un non-admin ne peut pas changer les rôles.
+  assert.equal((await request(`/api/admin/users/${id}`, {
+    method: 'PATCH', cookie, body: { role: 'admin' },
+  })).status, 403);
+
+  const promoted = await request(`/api/admin/users/${id}`, {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'admin' },
+  });
+  assert.equal(promoted.status, 200);
+  assert.equal(promoted.data.user.role, 'admin');
+  // Le compte promu accède désormais au panneau admin.
+  assert.equal((await request('/api/admin/users', { cookie })).status, 200);
+
+  const demoted = await request(`/api/admin/users/${id}`, {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'user' },
+  });
+  assert.equal(demoted.status, 200);
+  assert.equal(demoted.data.user.role, 'user');
+  assert.equal((await request('/api/admin/users', { cookie })).status, 403);
+
+  // Rôle invalide refusé, compte inconnu 404.
+  assert.equal((await request(`/api/admin/users/${id}`, {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'superadmin' },
+  })).status, 400);
+  assert.equal((await request('/api/admin/users/999999999', {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'admin' },
+  })).status, 404);
+
+  // L’admin ne peut pas se rétrograder lui-même.
+  const me = await request('/api/me', { cookie: adminCookie });
+  assert.equal((await request(`/api/admin/users/${me.data.user.id}`, {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'user' },
+  })).status, 400);
+  assert.equal((await request('/api/me', { cookie: adminCookie })).data.user.role, 'admin');
+});
+
+test('admin : renvoi d’e-mail de réinitialisation, erreurs explicites', async () => {
+  const name = `resetmail_${suffix}z`;
+  const email = `resetmail_${suffix}@exemple.fr`;
+  const reg = await request('/api/auth/register', {
+    method: 'POST', body: { username: name, password, email },
+  });
+  assert.equal(reg.status, 201);
+  const id = reg.data.user.id;
+  const before = (await capturedMails()).length;
+
+  const sent = await request(`/api/admin/users/${id}/reset-email`, { method: 'POST', cookie: adminCookie, body: {} });
+  assert.equal(sent.status, 200);
+  assert.equal(sent.data.ok, true);
+  const mails = (await capturedMails()).slice(before);
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].to, email);
+  assert.match(mails[0].subject, /Réinitialisez votre mot de passe/);
+  assert.match(mails[0].text, /reset-password\?token=/);
+  assert.match(mails[0].text, /expire dans 1 heure/);
+
+  // Sans e-mail sur le compte : 400 explicite, pas de réponse neutre.
+  const noEmail = await request('/api/auth/register', {
+    method: 'POST', body: { username: `noemail_${suffix}z`, password },
+  });
+  assert.equal((await request(`/api/admin/users/${noEmail.data.user.id}/reset-email`, {
+    method: 'POST', cookie: adminCookie, body: {},
+  })).status, 400);
+  // Compte inconnu 404, non-admin 403.
+  assert.equal((await request('/api/admin/users/999999999/reset-email', {
+    method: 'POST', cookie: adminCookie, body: {},
+  })).status, 404);
+  assert.equal((await request(`/api/admin/users/${id}/reset-email`, {
+    method: 'POST', cookie: reg.cookie, body: {},
+  })).status, 403);
+});
+
+test('suppression de compte : mot de passe requis, cascade, session fermée', async () => {
+  const name = `deluser_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const cookie = reg.cookie;
+  const created = await request('/api/notes', {
+    method: 'POST', cookie, body: { title: 'À supprimer avec le compte', body: 'x' },
+  });
+  assert.equal(created.status, 201);
+
+  assert.equal((await request('/api/auth/account', {
+    method: 'DELETE', cookie, body: { password: 'mauvais-mot-de-passe' },
+  })).status, 401);
+  assert.equal((await request('/api/auth/account', { method: 'DELETE', cookie })).status, 401);
+  assert.equal((await request('/api/me', { cookie })).status, 200);
+
+  const deleted = await request('/api/auth/account', {
+    method: 'DELETE', cookie, body: { password },
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.data.ok, true);
+  assert.equal((await request('/api/me', { cookie })).status, 401);
+  assert.equal((await request('/api/auth/login', { method: 'POST', body: { username: name, password } })).status, 401);
+  const list = await request('/api/admin/users', { cookie: adminCookie });
+  assert.ok(!list.data.users.some((u) => u.username === name));
+});
+
+test('couleur : les 15 couleurs acceptées via l’API, pastels inclus', async () => {
+  const name = `pasteluser_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const cookie = reg.cookie;
+  for (const color of ['lavande', 'dragee', 'nuage', 'menthe', 'peche']) {
+    const res = await request('/api/auth/color', { method: 'POST', cookie, body: { color } });
+    assert.equal(res.status, 200, color);
+    assert.equal(res.data.user.color, color);
+  }
+  assert.equal((await request('/api/me', { cookie })).data.user.color, 'peche');
+  assert.equal((await request('/api/auth/color', { method: 'POST', cookie, body: { color: 'magenta' } })).status, 400);
+});
+
+test('partage : e-mail de notification capturé au partage, pas de renvoi', async () => {
+  const owner = `sharemail_${suffix}z`;
+  const guest = `shareguest_${suffix}z`;
+  const guestEmail = `shareguest_${suffix}@exemple.fr`;
+  const ownerCookie = await registerUser(owner);
+  const guestReg = await request('/api/auth/register', {
+    method: 'POST', body: { username: guest, password, email: guestEmail },
+  });
+  assert.equal(guestReg.status, 201);
+  const created = await request('/api/notes', {
+    method: 'POST', cookie: ownerCookie, body: { title: 'Note à notifier', body: 'contenu' },
+  });
+  assert.equal(created.status, 201);
+  const id = created.data.note.id;
+
+  const before = (await capturedMails()).length;
+  const share = await request(`/api/notes/${id}/shares`, {
+    method: 'POST', cookie: ownerCookie, body: { username: guest },
+  });
+  assert.equal(share.status, 201);
+  const mails = (await capturedMails()).slice(before);
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].to, guestEmail);
+  assert.equal(mails[0].subject, `${owner} a partagé une note avec vous — Notave`);
+  assert.match(mails[0].text, /Note à notifier/);
+  assert.match(mails[0].text, /Partagées avec moi/);
+
+  // Deuxième partage du même destinataire : pas de nouvel e-mail.
+  const again = await request(`/api/notes/${id}/shares`, {
+    method: 'POST', cookie: ownerCookie, body: { username: guest },
+  });
+  assert.equal(again.status, 201);
+  assert.equal((await capturedMails()).length, before + 1);
+});
+
+test('interface : rail Material 3, puce de langue, vues Corbeille/Partagées et stats admin', async () => {
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /class="rail-nav"/);
+  assert.match(html, /id="langChip"/);
+  assert.match(html, /data-i18n="nav\.notes"/);
+  assert.match(html, /data-i18n="nav\.shared"/);
+  assert.match(html, /data-i18n="nav\.trash"/);
+  assert.match(html, /data-i18n="nav\.settings"/);
+  assert.match(html, /id="view-shared"/);
+  assert.match(html, /id="view-trash"/);
+  assert.match(html, /id="view-settings"/);
+  assert.match(html, /id="sessionList"/);
+  assert.match(html, /data-i18n="settings\.twofaSoon"/);
+  assert.doesNotMatch(html, /id="trashBtn"/);
+  const app = await (await fetch(`${base}/app.js`)).text();
+  assert.match(app, /\/api\/auth\/sessions/);
+  assert.match(app, /\/api\/auth\/account/);
+  assert.match(app, /renderSharedView/);
+
+  const adminHtml = await (await fetch(`${base}/admin`)).text();
+  assert.match(adminHtml, /id="statUsers"/);
+  assert.match(adminHtml, /data-i18n="admin\.statsUsers"/);
+  assert.match(adminHtml, /data-i18n="admin\.help"/);
+  const adminJs = await (await fetch(`${base}/admin.js`)).text();
+  assert.match(adminJs, /reset-email/);
+  assert.match(adminJs, /renderStats/);
+  assert.match(adminJs, /✉/);
 });

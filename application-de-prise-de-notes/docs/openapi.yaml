@@ -478,7 +478,7 @@ paths:
               properties:
                 color:
                   type: string
-                  enum: [bordeaux, violet, bleu, vert, orange, turquoise, rose, dore, indigo, brun-cafe]
+                  enum: [bordeaux, violet, bleu, vert, orange, turquoise, rose, dore, indigo, brun-cafe, lavande, dragee, nuage, menthe, peche]
       responses:
         '200':
           description: Couleur enregistrée.
@@ -491,6 +491,108 @@ paths:
                     $ref: '#/components/schemas/PublicUser'
         '400':
           description: Couleur invalide.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/sessions:
+    get:
+      tags: [Authentification]
+      summary: Lister ses sessions actives (connecté)
+      description: La session courante est marquée current. Une session expirée n'apparaît pas.
+      operationId: listSessions
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Sessions actives.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Session'
+        '401':
+          description: Non connecté.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/sessions/{id}:
+    delete:
+      tags: [Authentification]
+      summary: Fermer une autre session (connecté)
+      description: La session courante ne peut pas être fermée ici (utiliser POST /api/auth/logout).
+      operationId: revokeSession
+      security:
+        - session: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identifiant de la session.
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Session fermée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+        '400':
+          description: La session courante ne peut pas être fermée ici.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Session introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/account:
+    delete:
+      tags: [Compte]
+      summary: Supprimer son propre compte (connecté)
+      description: Mot de passe requis. Suppression en cascade (notes, partages, sessions), irréversible, cookie effacé.
+      operationId: deleteOwnAccount
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Compte supprimé.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+        '401':
+          description: Mot de passe incorrect.
           content:
             application/json:
               schema:
@@ -1029,8 +1131,8 @@ paths:
   /api/admin/users/{id}:
     patch:
       tags: [Admin]
-      summary: Désactiver ou réactiver un compte
-      description: Un admin ne peut pas se désactiver lui-même.
+      summary: Désactiver, réactiver ou changer le rôle d'un compte
+      description: Un admin ne peut pas se désactiver ni se rétrograder lui-même.
       operationId: updateAdminUser
       security:
         - session: []
@@ -1045,6 +1147,9 @@ paths:
               properties:
                 disabled:
                   type: boolean
+                role:
+                  type: string
+                  enum: [user, admin]
       responses:
         '200':
           description: Compte mis à jour.
@@ -1134,6 +1239,49 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/admin/users/{id}/reset-email:
+    post:
+      tags: [Admin]
+      summary: Renvoyer un e-mail de réinitialisation
+      description: |
+        Envoie un lien de réinitialisation valable 1 heure à l'adresse du compte.
+        Contrairement à POST /api/auth/forgot-password, les erreurs sont explicites :
+        compte sans e-mail ou SMTP non configuré.
+      operationId: adminResetUserEmail
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: E-mail envoyé.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+        '400':
+          description: Compte sans e-mail, ou SMTP non configuré.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Pas le rôle administrateur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Compte introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
 components:
   securitySchemes:
     session:
@@ -1182,7 +1330,21 @@ components:
           enum: [fr, en]
         color:
           type: string
-          enum: [bordeaux, violet, bleu, vert, orange, turquoise, rose, dore, indigo, brun-cafe]
+          enum: [bordeaux, violet, bleu, vert, orange, turquoise, rose, dore, indigo, brun-cafe, lavande, dragee, nuage, menthe, peche]
+    Session:
+      type: object
+      properties:
+        id:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+          description: Vrai pour la session qui a fait la requête.
     AdminUser:
       allOf:
         - $ref: '#/components/schemas/PublicUser'

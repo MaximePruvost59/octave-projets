@@ -4,7 +4,7 @@ import {
   cleanEmail, cleanPassword, cleanUsername, generateRecoveryCode, generateTemporaryPassword,
   hashSecret, normalizeRecoveryCode, tokenHash, verifySecret,
 } from '../src/auth.js';
-import { buildResetEmail, sendPasswordResetEmail, smtpConfigured } from '../src/mailer.js';
+import { buildResetEmail, buildShareEmail, sendPasswordResetEmail, smtpConfigured } from '../src/mailer.js';
 
 test('cleanUsername accepte les noms valides et rejette les autres', () => {
   assert.equal(cleanUsername('  Maxime_59 '), 'Maxime_59');
@@ -71,16 +71,37 @@ test('mailer : non configuré sans SMTP, aucun envoi tenté', async () => {
   assert.equal(sent, false);
 });
 
+test('e-mail de notification de partage : FR/EN, objet, lien, expiration', () => {
+  const fr = buildShareEmail({
+    sharerUsername: 'alice', recipientUsername: 'bob', noteTitle: 'Recette', appUrl: 'https://notes.exemple.fr/', language: 'fr',
+  });
+  assert.equal(fr.subject, 'alice a partagé une note avec vous — Notave');
+  assert.match(fr.preheader, /Recette/);
+  assert.match(fr.text, /Bonjour bob,/);
+  assert.ok(fr.text.includes('Recette'));
+  assert.match(fr.text, /Partagées avec moi/);
+  assert.match(fr.html, /#3d0a13/);
+  assert.match(fr.html, />Ouvrir la note<\/a>/);
+  const en = buildShareEmail({
+    sharerUsername: 'alice', recipientUsername: 'bob', noteTitle: 'Recipe', appUrl: 'https://notes.exemple.fr/', language: 'en',
+  });
+  assert.equal(en.subject, 'alice shared a note with you — Notave');
+  assert.match(en.text, /Hello bob,/);
+  assert.match(en.text, /Shared with me/);
+  assert.match(en.html, />Open the note<\/a>/);
+  assert.doesNotMatch(en.text, /Bonjour|partagé|jours/);
+});
+
 test('e-mail de reset : objet, préheader, bouton, lien et expiration', () => {
   const url = 'https://notes.exemple.fr/reset-password?token=abc';
   const mail = buildResetEmail({ username: 'alice', resetUrl: url });
-  assert.equal(mail.subject, 'Réinitialise ton mot de passe — Notave');
-  assert.match(mail.preheader, /30 minutes/);
+  assert.equal(mail.subject, 'Réinitialisez votre mot de passe Notave');
+  assert.match(mail.preheader, /1 heure/);
   assert.match(mail.preheader, /une seule fois/);
   // Version texte soignée et complète
   assert.match(mail.text, /Bonjour alice,/);
   assert.ok(mail.text.includes(url));
-  assert.match(mail.text, /expire dans 30 minutes/);
+  assert.match(mail.text, /expire dans 1 heure/);
   assert.match(mail.text, /une seule fois/);
   assert.match(mail.text, /Si tu n’es pas à l’origine de cette demande, ignore cet e-mail/);
   assert.match(mail.text, /Octave\n/);
@@ -88,14 +109,17 @@ test('e-mail de reset : objet, préheader, bouton, lien et expiration', () => {
   assert.ok(mail.html.includes(mail.preheader));
   assert.match(mail.html, /display:none/);
   assert.ok(mail.html.includes(`href="${url}" target="_blank"`));
-  assert.match(mail.html, />Choisir un nouveau mot de passe<\/a>/);
+  assert.match(mail.html, />Réinitialiser mon mot de passe<\/a>/);
   assert.ok(mail.html.split(url).length >= 3); // bouton + lien en clair (+ repli Outlook)
-  assert.match(mail.html, /30 minutes/);
+  assert.match(mail.html, /1 heure/);
   assert.match(mail.html, /une seule fois/);
   assert.match(mail.html, /Si tu n’es pas à l’origine de cette demande, ignore cet e-mail/);
   assert.match(mail.html, /<strong>Octave<\/strong>/);
   assert.match(mail.html, /prefers-color-scheme: dark/);
   assert.doesNotMatch(mail.html, /<img|<link|@import|url\(https?:/i);
+  // Look de la maquette Material 3 : bandeau bordeaux, bouton #904a57.
+  assert.match(mail.html, /#3d0a13/);
+  assert.match(mail.html, /#904a57/);
 });
 
 test('e-mail de reset : échappement HTML du username et de l’URL', () => {
@@ -261,6 +285,8 @@ test('i18n serveur : chaque clé a une traduction fr et en différente', () => {
     'error.onlyOwnerShare', 'error.onlyOwnerUnshare', 'error.alreadyOwner', 'error.userNotFound',
     'error.ownerCannotLeave', 'error.exportFormatInvalid', 'error.disabledBooleanRequired',
     'error.cannotDisableSelf', 'error.cannotDeleteSelf', 'error.languageInvalid',
+    'error.roleInvalid', 'error.cannotDemoteSelf', 'error.noEmailForReset',
+    'error.smtpNotConfigured', 'error.sessionCurrent', 'error.sessionNotFound',
     'forgot.neutral', 'export.title', 'export.untitled', 'export.sharedBy', 'export.tags', 'export.updated',
   ]) {
     const fr = serverT('fr', key, { max: 10, date: '2026-12-08', username: 'alice', tags: 'x' });
@@ -286,13 +312,13 @@ test('validation localisée : messages d’erreur en anglais sur demande', () =>
 test('e-mail de reset en anglais : objet, corps, aucune chaîne française', () => {
   const url = 'https://notes.exemple.fr/reset-password?token=abc';
   const mail = buildResetEmail({ username: 'alice', resetUrl: url, language: 'en' });
-  assert.equal(mail.subject, 'Reset your password — Notave');
-  assert.match(mail.preheader, /30 minutes/);
+  assert.equal(mail.subject, 'Reset your Notave password');
+  assert.match(mail.preheader, /1 hour/);
   assert.match(mail.text, /Hello alice,/);
   assert.ok(mail.text.includes(url));
-  assert.match(mail.text, /expires in 30 minutes/);
+  assert.match(mail.text, /expires in 1 hour/);
   assert.match(mail.text, /If you didn’t request this/);
-  assert.match(mail.html, />Choose a new password<\/a>/);
+  assert.match(mail.html, />Reset my password<\/a>/);
   assert.match(mail.html, /lang="en"/);
   assert.match(mail.html, />Reset your<br>password<\/h1>/);
   for (const french of ['Réinitialise', 'Bonjour', 'mot de passe', 'Choisis', 'une seule fois', 'À très vite', 'ne pas y répondre', 'Le bouton ne fonctionne pas']) {
@@ -322,14 +348,16 @@ test('i18n front : parité des clés fr/en, aucune clé manquante', () => {
   assert.deepEqual(enKeys, frKeys);
   assert.ok(frKeys.length > 80, `clés front: ${frKeys.length}`);
   // Certains mots s’écrivent pareil dans les deux langues (noms propres,
-  // « Admin », « Notes », « Actions », format du code de récupération).
-  // Idem pour des noms de couleurs (Violet, Orange, Turquoise, Indigo),
-  // le mot « code » et le schéma d’URL « https:// ».
+  // « Admin », « Notes », « Sessions », « Auto », « Pastel », format du
+  // code de récupération). Idem pour des noms de couleurs (Violet,
+  // Orange, Turquoise, Indigo), le mot « code » et le schéma d’URL
+  // « https:// ».
   const identicalAllowed = new Set([
     'app.admin', 'auth.recoveryPlaceholder', 'admin.title', 'admin.heading',
     'admin.colNotes', 'admin.colActions', 'admin.roleAdmin',
     'color.violet', 'color.orange', 'color.turquoise', 'color.indigo',
-    'editor.mdCodeText', 'editor.mdLinkUrl',
+    'color.pastel', 'nav.notes', 'nav.admin', 'settings.sessions',
+    'settings.themeAuto', 'editor.mdCodeText', 'editor.mdLinkUrl',
   ]);
   for (const key of frKeys) {
     if (!identicalAllowed.has(key)) assert.notEqual(FRONT_STRINGS.en[key], FRONT_STRINGS.fr[key], key);
@@ -598,9 +626,13 @@ test('couleur : normalisation, défaut bordeaux, parité front/serveur', () => {
   assert.deepEqual(SERVER_HEX, FRONT_HEX);
   assert.equal(SERVER_DEFAULT_COLOR, FRONT_DEFAULT_COLOR);
   assert.equal(SERVER_DEFAULT_COLOR, 'bordeaux');
-  assert.equal(SERVER_COLORS.length, 10);
+  assert.equal(SERVER_COLORS.length, 15);
   assert.equal(FRONT_HEX.bordeaux, '#904a57');
   assert.equal(FRONT_HEX.indigo, '#4353a8');
+  // Les 5 couleurs pastel ajoutées par la refonte Material 3.
+  assert.deepEqual(SERVER_COLORS.slice(10), ['lavande', 'dragee', 'nuage', 'menthe', 'peche']);
+  assert.equal(SERVER_HEX.lavande, '#7763a3');
+  assert.equal(SERVER_HEX.peche, '#9c5f2c');
   assert.equal(frontNormalizeColor('BLEU'), 'bleu');
   assert.equal(frontNormalizeColor('xx'), null);
   // Chaque couleur a un nom traduit des deux côtés.
@@ -615,19 +647,20 @@ test('couleur : normalisation, défaut bordeaux, parité front/serveur', () => {
 test('couleur : variables CSS définies pour chaque couleur, bordeaux par défaut', () => {
   const root = path.dirname(fileURLToPath(import.meta.url));
   const css = readFileSync(path.join(root, '../public/styles.css'), 'utf8');
-  assert.match(css, /:root\s*{[^}]*--c-deep:\s*#7a1f35/);
+  assert.match(css, /:root\s*\{[^}]*--primary:\s*#904a57/);
   for (const color of SERVER_COLORS) {
-    assert.ok(css.includes(`:root[data-color="${color}"]`), `règle CSS manquante: ${color}`);
+    assert.ok(css.includes(`[data-seed="${color}"]`), `règle CSS manquante: ${color}`);
     assert.ok(css.includes(`.swatch-${color}`), `pastille CSS manquante: ${color}`);
   }
-  // Les accents durs (aurora, boutons, liens) passent par les variables :
-  // les hex bordeaux ne doivent plus apparaître qu’en définition de
-  // variables ou en fond de pastille du sélecteur de couleur.
+  // Les hexadécimaux bordeaux ne doivent plus apparaître qu’en définition
+  // de variables (tokens Material 3) ou en fond de pastille du sélecteur.
   const withoutVars = css
     .replace(/:root[^{]*\{[^}]*\}/g, '')
+    .replace(/\[data-seed="[a-z-]+"\] \{[^}]*\}/g, '')
     .replace(/\.swatch-[a-z-]+\s*\{[^}]*\}/g, '');
-  assert.doesNotMatch(withoutVars, /#a63a55|#e3b7c1|#f3e7ea|#33131d|#7a1f35|#904a57/);
-  assert.match(css, /\.btn\.primary \{ background: linear-gradient\(135deg, var\(--c-pale\), var\(--c-light\)\)/);
+  assert.doesNotMatch(withoutVars, /#904a57|#7a1f35|#fff8f7|#1a1113/);
+  // Pas de coche sur les cases de couleur (la sélection se voit par le fond).
+  assert.doesNotMatch(css, /\.swatch[^{]*::after/);
 });
 
 test('domaines e-mail : liste exacte du prototype, suggestions et complétion', () => {
@@ -739,7 +772,10 @@ test('interface : barre Markdown, couleur et autocomplétion servies', () => {
   assert.match(html, /data-i18n="account\.color"/);
   assert.match(html, /id="emailSuggest"/);
   assert.match(html, /id="accountEmailSuggest"/);
-  assert.match(html, /data-i18n="editor\.shareEmailHint"/);
+  assert.match(html, /data-i18n="editor\.shareAddPerson"/);
+  assert.match(html, /data-i18n="nav\.notes"/);
+  assert.match(html, /data-i18n="settings\.theme"/);
+  assert.match(html, /id="langChip"/);
   assert.doesNotMatch(html, /datalist/);
   const app = readFileSync(path.join(root, '../public/app.js'), 'utf8');
   assert.match(app, /applyMarkdownAction/);

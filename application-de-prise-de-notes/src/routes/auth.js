@@ -176,6 +176,56 @@ export async function handleAuth(req, res, pathname) {
 
   const user = await requireUser(req);
 
+  // Sessions actives : liste des sessions valides du compte, avec
+  // indication de la session courante. La session courante ne peut
+  // pas être fermée depuis cette liste (c’est la déconnexion qui
+  // s’en charge) : cela évite de se déconnecter par accident.
+  if (req.method === 'GET' && pathname === '/api/auth/sessions') {
+    const token = parseCookies(req).sid;
+    const { rows } = await query(
+      `SELECT id, created_at, expires_at, token_hash FROM sessions
+       WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC`,
+      [user.id],
+    );
+    return sendJson(res, 200, {
+      sessions: rows.map((r) => ({
+        id: Number(r.id),
+        createdAt: r.created_at,
+        expiresAt: r.expires_at,
+        current: tokenHash(token) === r.token_hash,
+      })),
+    });
+  }
+
+  const sessionMatch = pathname.match(/^\/api\/auth\/sessions\/(\d+)$/);
+  if (sessionMatch && req.method === 'DELETE') {
+    const token = parseCookies(req).sid;
+    const { rows } = await query(
+      'SELECT id, token_hash FROM sessions WHERE id = $1 AND user_id = $2',
+      [sessionMatch[1], user.id],
+    );
+    if (!rows[0]) throw new HttpError(404, serverT(userLanguage(user), 'error.sessionNotFound'));
+    if (tokenHash(token) === rows[0].token_hash) {
+      throw new HttpError(400, serverT(userLanguage(user), 'error.sessionCurrent'));
+    }
+    await query('DELETE FROM sessions WHERE id = $1', [rows[0].id]);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Suppression du compte par l’utilisateur lui-même : mot de passe
+  // requis, suppression en cascade (notes, partages, sessions) et
+  // cookie effacé. Irréversible.
+  if (req.method === 'DELETE' && pathname === '/api/auth/account') {
+    const input = await readJson(req);
+    const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [user.id]);
+    if (!(await verifySecret(input.password || '', rows[0].password_hash))) {
+      throw new HttpError(401, serverT(userLanguage(user), 'error.passwordWrong'));
+    }
+    await query('DELETE FROM users WHERE id = $1', [user.id]);
+    res.setHeader('Set-Cookie', sessionCookie('', 0));
+    return sendJson(res, 200, { ok: true });
+  }
+
   if (req.method === 'POST' && pathname === '/api/auth/change-password') {
     const input = await readJson(req);
     const newPassword = cleanPassword(input.newPassword, userLanguage(user));

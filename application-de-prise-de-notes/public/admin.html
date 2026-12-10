@@ -50,10 +50,17 @@
     </section>
 
     <section id="adminView" class="hidden">
+      <div class="admin-stats">
+        <div class="stat-card"><p class="stat-value" id="statUsers">0</p><p class="stat-label" data-i18n="admin.statsUsers">Utilisateurs</p></div>
+        <div class="stat-card"><p class="stat-value" id="statAdmins">0</p><p class="stat-label" data-i18n="admin.statsAdmins">Administrateurs</p></div>
+        <div class="stat-card"><p class="stat-value" id="statNotes">0</p><p class="stat-label" data-i18n="admin.statsNotes">Notes au total</p></div>
+        <div class="stat-card"><p class="stat-value" id="statShares">0</p><p class="stat-label" data-i18n="admin.statsShares">Partages donnés</p></div>
+      </div>
       <div class="toolbar glass">
         <input id="search" type="search" data-i18n-placeholder="admin.filterPlaceholder" placeholder="Filtrer les utilisateurs…" data-i18n-aria-label="admin.filterPlaceholder" aria-label="Filtrer">
         <button id="refreshBtn" class="btn" type="button" data-i18n="admin.refresh">Actualiser</button>
       </div>
+      <p class="muted" data-i18n="admin.help">Actions par compte : promouvoir / rétrograder le rôle, renvoyer un e-mail de réinitialisation, désactiver / réactiver, générer un nouveau code de récupération ou un mot de passe temporaire, ou supprimer le compte (confirmation demandée). Votre propre compte ne peut être ni rétrogradé, ni désactivé, ni supprimé depuis cet écran.</p>
       <p id="adminError" class="error" role="alert"></p>
       <div class="table-wrap glass">
         <table>
@@ -69,6 +76,7 @@
     </section>
   </main>
 
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <dialog id="secretDialog" class="glass-dialog">
     <div class="dialog-head">
       <h2 id="secretTitle" data-i18n="admin.secretTitle">Secret généré</h2>

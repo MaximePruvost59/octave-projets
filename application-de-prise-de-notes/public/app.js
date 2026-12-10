@@ -1,9 +1,11 @@
 /**
- * Interface principale (page / et /reset-password).
+ * Interface principale (page / et /reset-password), Material 3.
  * Sans build ni framework : état global minimal, appels fetch vers
  * l’API, rendu par innerHTML échappé. Sections : authentification,
- * liste/recherche/filtres, éditeur avec sauvegarde automatique,
- * étiquettes, corbeille, partage, compte/sécurité.
+ * vues Notes / Partagées / Corbeille / Paramètres (rail bureau,
+ * barre basse mobile, FAB « Nouvelle note » sur la liste),
+ * éditeur avec sauvegarde automatique, étiquettes, partage,
+ * compte/sécurité/sessions.
  * Le helper api() est dupliqué dans admin.js à dessein : deux pages
  * indépendantes, pas de module partagé à charger.
  */
@@ -13,69 +15,16 @@ import {
   storeLanguage, storedLanguage, t,
 } from '/i18n.js';
 import {
-  SUPPORTED_COLORS, applyColor, hasStoredColor, storeColor, storedColor,
+  SUPPORTED_COLORS, applyColor, applyTheme, hasStoredColor, storeColor, storedColor,
+  storedTheme, COLOR_SWATCH,
 } from '/theme.js';
 import {
   completeEmailDomain, isCompleteEmail, suggestEmailDomains,
 } from '/email-domains.js';
 
-// Langue : stockée en localStorage pour l’écran de connexion, et en
-// base (users.language) une fois connecté. La bascule est immédiate :
-// les textes statiques sont réappliqués et les listes re-rendues.
-// Aligne la valeur affichée de chaque sélecteur de langue sur la langue
-// appliquée : sans ça, au chargement, les textes suivent la langue
-// stockée mais le sélecteur affiche la première option (« Français »),
-// comme observé après une déconnexion depuis /admin.
-function syncLanguageSelects(lang) {
-  for (const id of ['languageSelect', 'authLanguageSelect', 'accountLanguageSelect']) {
-    const el = $(id);
-    if (el) el.value = lang;
-  }
-}
-
-async function applyLanguage(lang, { save = true } = {}) {
-  const next = setI18nLanguage(lang);
-  storeLanguage(next);
-  applyStaticI18n();
-  syncLanguageSelects(next);
-  setMode(mode);
-  refreshEditorControls();
-  renderEditingTags();
-  renderSharedWith();
-  renderColorSwatches();
-  // Re-rendu synchrone des listes à partir des données déjà chargées,
-  // avant tout aller-retour réseau : avant, les cartes n’étaient
-  // re-rendues qu’après le POST de la langue puis le GET des notes,
-  // donc le badge « Privée » restait en français plusieurs secondes
-  // en mode anglais (site à froid, requêtes lentes).
-  renderNotes();
-  if (trashOpen) renderTrash();
-  if (editing) renderVersions();
-  setSaveStatus(editorDirty ? t('editor.unsaved') : (editing ? t('editor.saved') : ''));
-  $('editorError').textContent = '';
-  $('shareResults').replaceChildren();
-  if (previewOpen) {
-    $('previewBtn').textContent = t('editor.previewHide');
-    renderPreview();
-  }
-  $('trashBtn').textContent = trashOpen ? t('notes.hideTrash') : t('notes.trash');
-  if (currentUser && save) {
-    try { await api('/api/auth/language', { method: 'POST', body: JSON.stringify({ language: next }) }); } catch { /* le choix local reste appliqué */ }
-  }
-  if (currentUser) await loadNotes().catch(() => {});
-  if (trashOpen) await loadTrash().catch(() => {});
-  if (editing) await loadVersions().catch(() => {});
-}
-
-function bindLanguageSelect(id) {
-  const el = $(id);
-  if (el) el.addEventListener('change', () => { applyLanguage(el.value).catch(() => {}); });
-}
-setI18nLanguage(storedLanguage());
-
-
 const $ = (id) => document.getElementById(id);
 let mode = 'login';
+let currentView = 'notes';
 let notes = { mine: [], shared: [] };
 let trashNotes = [];
 let currentVersions = [];
@@ -83,15 +32,21 @@ let editing = null;
 let editingTags = [];
 let activeTag = '';
 let allTags = [];
-let trashOpen = false;
 // Sauvegarde automatique : état de l’éditeur.
 let saveTimer = null;
 let saveInFlight = null;
 let editorDirty = false;
 let editorVersion = 0;
+let lastSavedAt = null;
 // Couleur source de l’interface : appliquée dès le chargement
 // (choix stocké localement), puis celle du compte une fois connecté.
 let currentColor = applyColor(storedColor());
+// Thème Clair/Sombre/Auto, stocké localement.
+let currentTheme = applyTheme(storedTheme());
+// Sessions actives du compte (vue Paramètres).
+let sessions = [];
+// Code de récupération généré : affiché une seule fois, puis oublié.
+let generatedRecoveryCode = '';
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -104,6 +59,108 @@ async function api(path, options = {}) {
 }
 
 let currentUser = null;
+
+// Toast (snackbar) : au-dessus de la barre basse mobile.
+let toastTimer = null;
+function showToast(message) {
+  const toast = $('toast');
+  toast.textContent = message;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+}
+
+// Langue : stockée en localStorage pour l’écran de connexion, et en
+// base (users.language) une fois connecté. La bascule est immédiate :
+// les textes statiques sont réappliqués et les listes re-rendues.
+// Aligne chaque contrôle de langue sur la langue appliquée : puce FR
+// en haut à droite, segment des Paramètres, sélecteur de l’écran de
+// connexion. Sans ça, au chargement, les textes suivent la langue
+// stockée mais les contrôles affichent la première option.
+function syncLanguageSelects(lang) {
+  for (const id of ['authLanguageSelect']) {
+    const el = $(id);
+    if (el) el.value = lang;
+  }
+  $('langChipLabel').textContent = lang === 'en' ? 'EN' : 'FR';
+  for (const btn of document.querySelectorAll('#langSeg [data-lang]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.lang === lang));
+  }
+}
+
+function setViewTitle() {
+  const titles = {
+    notes: 'app.myNotes', shared: 'nav.shared', trash: 'trash.title', settings: 'nav.settings',
+  };
+  $('viewTitle').textContent = t(titles[currentView] || 'app.myNotes');
+}
+
+async function applyLanguage(lang, { save = true } = {}) {
+  const next = setI18nLanguage(lang);
+  storeLanguage(next);
+  applyStaticI18n();
+  syncLanguageSelects(next);
+  setMode(mode);
+  refreshEditorControls();
+  renderEditingTags();
+  renderSharedWith();
+  renderColorSwatches();
+  renderThemeSeg();
+  // Re-rendu synchrone des listes à partir des données déjà chargées,
+  // avant tout aller-retour réseau : avant, les cartes n’étaient
+  // re-rendues qu’après le POST de la langue puis le GET des notes,
+  // donc le badge « Privée » restait en français plusieurs secondes
+  // en mode anglais (site à froid, requêtes lentes).
+  renderNotes();
+  renderSharedView();
+  if (currentView === 'trash') renderTrash();
+  if (editing) renderVersions();
+  setViewTitle();
+  setSaveStatus(editorDirty ? t('editor.unsaved') : (editing ? t('editor.saved') : ''));
+  updateWordCount();
+  $('editorError').textContent = '';
+  $('shareResults').replaceChildren();
+  if (previewOpen) {
+    $('previewBtn').textContent = t('editor.previewHide');
+    renderPreview();
+  }
+  if (currentUser && save) {
+    try { await api('/api/auth/language', { method: 'POST', body: JSON.stringify({ language: next }) }); } catch { /* le choix local reste appliqué */ }
+  }
+  if (currentUser) await loadNotes().catch(() => {});
+  if (currentView === 'trash') await loadTrash().catch(() => {});
+  if (currentView === 'settings') await loadSessions().catch(() => {});
+  if (editing) await loadVersions().catch(() => {});
+}
+
+function bindLanguageSelect(id) {
+  const el = $(id);
+  if (el) el.addEventListener('change', () => { applyLanguage(el.value).catch(() => {}); });
+}
+setI18nLanguage(storedLanguage());
+
+// Puce FR en haut à droite : bascule FR/EN, synchronisée avec le
+// segment de langue des Paramètres.
+$('langChip').addEventListener('click', () => {
+  applyLanguage(getLanguage() === 'fr' ? 'en' : 'fr').catch(() => {});
+});
+$('langSeg').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-lang]');
+  if (!btn) return;
+  applyLanguage(btn.dataset.lang).catch(() => {});
+});
+
+function renderThemeSeg() {
+  for (const btn of document.querySelectorAll('#themeSeg [data-theme]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.theme === currentTheme));
+  }
+}
+$('themeSeg').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-theme]');
+  if (!btn) return;
+  currentTheme = applyTheme(btn.dataset.theme);
+  renderThemeSeg();
+});
 
 // Couleur source : appliquée immédiatement, stockée localement et,
 // si demandé, enregistrée sur le compte (comme la langue). En cas
@@ -122,6 +179,7 @@ async function applyUserColor(color, { save = true } = {}) {
   return true;
 }
 
+const PASTEL_COLORS = ['lavande', 'dragee', 'nuage', 'menthe', 'peche'];
 function renderColorSwatches() {
   const box = $('colorSwatches');
   if (!box) return;
@@ -129,19 +187,54 @@ function renderColorSwatches() {
   for (const color of SUPPORTED_COLORS) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `color-swatch swatch-${color}`;
+    btn.className = 'color-swatch';
+    // Pas de coche : la sélection se voit au fond de la case.
     btn.setAttribute('aria-pressed', String(color === currentColor));
-    btn.title = t(`color.${color}`);
     btn.setAttribute('aria-label', t(`color.${color}`));
+    const dot = document.createElement('span');
+    dot.className = `swatch-dot swatch-${color}`;
+    dot.style.background = COLOR_SWATCH[color];
+    const name = document.createElement('span');
+    name.className = 'swatch-name';
+    name.textContent = t(`color.${color}`);
+    btn.append(dot, name);
+    if (PASTEL_COLORS.includes(color)) {
+      const badge = document.createElement('span');
+      badge.className = 'swatch-pastel';
+      badge.textContent = t('color.pastel');
+      btn.append(badge);
+    }
     btn.addEventListener('click', async () => {
       $('colorSaved').textContent = '';
-      $('accountError').textContent = '';
+      $('settingsError').textContent = '';
       const saved = await applyUserColor(color);
       $('colorSaved').textContent = saved ? t('account.colorSaved') : '';
     });
     box.append(btn);
   }
 }
+
+// Navigation : vues Notes / Partagées / Corbeille / Paramètres.
+// Le FAB n’apparaît que sur la liste des notes (classe fab-on).
+function showView(name) {
+  currentView = name;
+  for (const view of ['notes', 'shared', 'trash', 'settings']) {
+    $(`view-${view}`).classList.toggle('hidden', view !== name);
+  }
+  for (const btn of document.querySelectorAll('[data-nav]')) {
+    btn.classList.toggle('active', btn.dataset.nav === name);
+  }
+  setViewTitle();
+  $('appShell').classList.toggle('fab-on', name === 'notes');
+  if (name === 'trash') loadTrash().catch(() => {});
+  if (name === 'shared') renderSharedView();
+  if (name === 'settings') loadSessions().catch(() => {});
+  window.scrollTo({ top: 0 });
+}
+for (const btn of document.querySelectorAll('[data-nav]')) {
+  btn.addEventListener('click', () => showView(btn.dataset.nav));
+}
+$('railAvatar').addEventListener('click', () => showView('settings'));
 
 function showApp(user) {
   currentUser = user;
@@ -162,16 +255,25 @@ function showApp(user) {
   }
   $('authView').classList.add('hidden');
   $('recoveryView').classList.add('hidden');
-  $('appView').classList.remove('hidden');
-  $('sessionBox').classList.remove('hidden');
-  $('currentUser').textContent = user.username;
+  $('appViews').classList.remove('hidden');
+  $('appShell').classList.add('authed');
+  $('logoutBtn').classList.remove('hidden');
+  $('railAdmin').classList.toggle('hidden', user.role !== 'admin');
+  $('navAdmin').classList.toggle('hidden', user.role !== 'admin');
+  $('profileUsername').textContent = user.username;
+  $('profileEmail').textContent = user.email || '';
+  const initial = user.username.charAt(0).toUpperCase();
+  $('profileAvatar').textContent = initial;
+  $('railAvatar').textContent = initial;
   $('accountEmail').value = user.email || '';
-  $('adminLink').classList.toggle('hidden', user.role !== 'admin');
+  renderColorSwatches();
+  renderThemeSeg();
+  showView('notes');
 }
 
 function showRecoveryCode(code, user) {
   $('authView').classList.add('hidden');
-  $('appView').classList.add('hidden');
+  $('appViews').classList.add('hidden');
   $('recoveryView').classList.remove('hidden');
   $('recoveryCodeDisplay').textContent = code;
   $('recoveryDoneBtn').onclick = async () => { showApp(user); await loadNotes(); };
@@ -179,15 +281,17 @@ function showRecoveryCode(code, user) {
 }
 
 function showAuth() {
+  currentUser = null;
   $('recoveryView').classList.add('hidden');
   $('authView').classList.remove('hidden');
-  $('appView').classList.add('hidden');
-  $('sessionBox').classList.add('hidden');
+  $('appViews').classList.add('hidden');
+  $('appShell').classList.remove('authed', 'fab-on');
+  $('logoutBtn').classList.add('hidden');
 }
 
 function noteCard(note) {
   const article = document.createElement('article');
-  article.className = 'note glass';
+  article.className = 'note';
   const pin = document.createElement('span');
   pin.className = 'pin';
   pin.textContent = note.pinned ? '📌' : '';
@@ -210,6 +314,40 @@ function noteCard(note) {
   }
   article.append(pin, title, body, tags, meta);
   article.addEventListener('click', () => openEditor(note));
+  return article;
+}
+
+/** Retire un destinataire d’un partage, puis recharge les listes. */
+async function revokeShare(noteId, userId) {
+  try {
+    await api(`/api/notes/${noteId}/shares/${userId}`, { method: 'DELETE' });
+    await loadNotes();
+    renderSharedView();
+    showToast(t('editor.unshared'));
+  } catch (error) { $('editorError').textContent = error.message; }
+}
+
+/** Carte d’une note partagée par moi, avec destinataires et révocation. */
+function sharedByMeCard(note) {
+  const article = noteCard(note);
+  const recipients = document.createElement('div');
+  recipients.className = 'chips';
+  for (const user of note.sharedWith) {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = user.username;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.title = t('common.remove', { username: user.username });
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      revokeShare(note.id, user.id);
+    });
+    chip.append(remove);
+    recipients.append(chip);
+  }
+  article.append(recipients);
   return article;
 }
 
@@ -241,6 +379,15 @@ function renderNotes() {
   $('sharedEmpty').classList.toggle('hidden', notes.shared.length > 0);
 }
 
+/** Re-rend la vue Partagées (par moi / avec moi) à partir des données chargées. */
+function renderSharedView() {
+  const byMe = notes.mine.filter((n) => n.sharedWith.length);
+  $('sharedByMe').replaceChildren(...byMe.map(sharedByMeCard));
+  $('sharedByMeEmpty').classList.toggle('hidden', byMe.length > 0);
+  $('sharedWithMe').replaceChildren(...notes.shared.map(noteCard));
+  $('sharedWithMeEmpty').classList.toggle('hidden', notes.shared.length > 0);
+}
+
 async function loadNotes() {
   const params = new URLSearchParams();
   const q = $('search').value.trim();
@@ -254,12 +401,13 @@ async function loadNotes() {
   allTags = tagData.tags;
   if (activeTag && !allTags.includes(activeTag)) activeTag = '';
   renderNotes();
-  if (trashOpen) await loadTrash();
+  if (currentView === 'shared') renderSharedView();
+  if (currentView === 'trash') await loadTrash();
 }
 
 function trashCard(note) {
   const article = document.createElement('article');
-  article.className = 'note glass';
+  article.className = 'note';
   const title = document.createElement('h3');
   title.textContent = note.title || t('notes.untitled');
   const body = document.createElement('p');
@@ -364,6 +512,16 @@ function addTagFromInput() {
 
 function setSaveStatus(text) { $('saveStatus').textContent = text; }
 
+/** Compteur de mots/caractères et heure de dernière sauvegarde. */
+function updateWordCount() {
+  const body = $('noteBody').value;
+  const words = body.trim() ? body.trim().split(/\s+/).length : 0;
+  $('wordCount').textContent = t('editor.wordCount', { words, chars: body.length });
+  $('lastSaved').textContent = lastSavedAt
+    ? t('editor.savedAt', { time: lastSavedAt.toLocaleTimeString(localeFor(getLanguage())) })
+    : '';
+}
+
 function markDirty() {
   editorDirty = true;
   editorVersion += 1;
@@ -399,7 +557,9 @@ async function saveNote() {
         editorDirty = false;
         editingTags = [...(data.note.tags || [])];
         renderEditingTags();
+        lastSavedAt = new Date(data.note.updatedAt || Date.now());
         setSaveStatus(t('editor.saved'));
+        updateWordCount();
       } else {
         // Le texte a changé pendant l’envoi : on ne l’écrase pas, on resauvegarde.
         setSaveStatus(t('editor.unsaved'));
@@ -499,9 +659,12 @@ function renderVersions() {
         editingTags = [...(data.note.tags || [])];
         $('noteTitle').value = data.note.title;
         $('noteBody').value = data.note.body;
+        autoGrowTitle();
         renderEditingTags();
         if (previewOpen) renderPreview();
+        lastSavedAt = new Date(data.note.updatedAt || Date.now());
         setSaveStatus(t('editor.restored'));
+        updateWordCount();
         await loadVersions();
         await loadNotes();
       } catch (error) { $('editorError').textContent = error.message; }
@@ -528,10 +691,18 @@ function refreshEditorControls() {
   $('pinNoteBtn').textContent = editing?.pinned ? t('editor.unpin') : t('editor.pin');
 }
 
+/** Le titre est un champ qui grandit avec le texte : jamais tronqué. */
+function autoGrowTitle() {
+  const title = $('noteTitle');
+  title.style.height = 'auto';
+  title.style.height = `${title.scrollHeight}px`;
+}
+
 function openEditor(note = null) {
   editing = note ? structuredClone(note) : null;
   editingTags = [...(note?.tags || [])];
   editorDirty = false;
+  lastSavedAt = note?.updatedAt ? new Date(note.updatedAt) : null;
   clearTimeout(saveTimer);
   $('noteTitle').value = note?.title || '';
   $('noteBody').value = note?.body || '';
@@ -540,12 +711,15 @@ function openEditor(note = null) {
   $('shareResults').replaceChildren();
   $('tagInput').value = '';
   setSaveStatus(note ? t('editor.saved') : '');
+  updateWordCount();
   refreshEditorControls();
   renderEditingTags();
   renderSharedWith();
   if (previewOpen) renderPreview();
   loadVersions().catch(() => {});
   $('editor').showModal();
+  // Après l’ouverture : le champ est visible, sa hauteur se mesure.
+  autoGrowTitle();
 }
 
 function setMode(next) {
@@ -646,30 +820,23 @@ $('authForm').addEventListener('submit', async (event) => {
   } catch (error) { $('authError').textContent = error.message; }
 });
 
-$('accountBtn').addEventListener('click', () => {
-  $('accountError').textContent = ''; $('accountOk').textContent = ''; $('colorSaved').textContent = '';
-  $('newRecoveryCode').classList.add('hidden');
-  $('accountEmail').value = currentUser?.email || '';
-  $('accountDialog').showModal();
-});
-$('closeAccount').addEventListener('click', () => $('accountDialog').close());
-
+// Paramètres : mot de passe, e-mail, code de récupération, suppression.
 $('changePasswordForm').addEventListener('submit', async (event) => {
   event.preventDefault();
-  $('accountError').textContent = ''; $('accountOk').textContent = '';
+  $('settingsError').textContent = ''; $('settingsOk').textContent = '';
   try {
     await api('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword: $('currentPassword').value, newPassword: $('newPassword').value }),
     });
     event.target.reset();
-    $('accountOk').textContent = t('account.passwordChanged');
-  } catch (error) { $('accountError').textContent = error.message; }
+    $('settingsOk').textContent = t('account.passwordChanged');
+  } catch (error) { $('settingsError').textContent = error.message; }
 });
 
 $('changeEmailForm').addEventListener('submit', async (event) => {
   event.preventDefault();
-  $('accountError').textContent = ''; $('accountOk').textContent = '';
+  $('settingsError').textContent = ''; $('settingsOk').textContent = '';
   try {
     const data = await api('/api/auth/change-email', {
       method: 'POST',
@@ -677,48 +844,119 @@ $('changeEmailForm').addEventListener('submit', async (event) => {
     });
     currentUser = data.user;
     $('accountEmail').value = data.user.email || '';
+    $('profileEmail').textContent = data.user.email || '';
     $('emailPassword').value = '';
-    $('accountOk').textContent = data.user.email
+    $('settingsOk').textContent = data.user.email
       ? t('account.emailSaved')
       : t('account.emailRemoved');
-  } catch (error) { $('accountError').textContent = error.message; }
+  } catch (error) { $('settingsError').textContent = error.message; }
 });
 
+// Code de récupération : masqué par défaut, révélé une seule fois à
+// la génération, puis masquable définitivement (il faut le noter ou
+// le copier avant de le masquer).
+function showGeneratedRecoveryCode(visible) {
+  $('newRecoveryCode').textContent = visible ? generatedRecoveryCode : '•••••-•••••-•••••-•••••';
+  $('newRecoveryCode').classList.remove('hidden');
+  $('copyNewRecoveryBtn').classList.toggle('hidden', !visible);
+  $('hideNewRecoveryBtn').classList.toggle('hidden', !visible);
+}
 $('regenRecoveryForm').addEventListener('submit', async (event) => {
   event.preventDefault();
-  $('accountError').textContent = ''; $('accountOk').textContent = '';
+  $('settingsError').textContent = ''; $('settingsOk').textContent = '';
   try {
     const data = await api('/api/auth/recovery-code', {
       method: 'POST',
       body: JSON.stringify({ password: $('regenPassword').value }),
     });
     event.target.reset();
-    $('newRecoveryCode').textContent = data.recoveryCode;
-    $('newRecoveryCode').classList.remove('hidden');
-    $('accountOk').textContent = t('account.recoveryGenerated');
-  } catch (error) { $('accountError').textContent = error.message; }
+    generatedRecoveryCode = data.recoveryCode;
+    showGeneratedRecoveryCode(true);
+    $('settingsOk').textContent = t('account.recoveryGenerated');
+  } catch (error) { $('settingsError').textContent = error.message; }
+});
+$('copyNewRecoveryBtn').addEventListener('click', () => navigator.clipboard?.writeText(generatedRecoveryCode));
+$('hideNewRecoveryBtn').addEventListener('click', () => {
+  generatedRecoveryCode = '';
+  $('newRecoveryCode').classList.add('hidden');
+  $('copyNewRecoveryBtn').classList.add('hidden');
+  $('hideNewRecoveryBtn').classList.add('hidden');
 });
 
-$('logoutBtn').addEventListener('click', async () => {
+$('deleteAccountForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('settingsError').textContent = ''; $('settingsOk').textContent = '';
+  if (!confirm(t('settings.deleteConfirm'))) return;
+  try {
+    await api('/api/auth/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ password: $('deletePassword').value }),
+    });
+    currentUser = null;
+    showAuth();
+    showToast(t('settings.deleteDone'));
+  } catch (error) { $('settingsError').textContent = error.message; }
+});
+
+// Sessions actives : liste, avec révocation sauf pour la courante.
+async function loadSessions() {
+  const data = await api('/api/auth/sessions').catch(() => ({ sessions: [] }));
+  sessions = data.sessions || [];
+  renderSessions();
+}
+function renderSessions() {
+  const box = $('sessionList');
+  box.replaceChildren();
+  $('sessionsEmpty').classList.toggle('hidden', sessions.length > 1);
+  for (const session of sessions) {
+    const row = document.createElement('div');
+    row.className = 'session-row';
+    const info = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = session.current ? t('settings.sessionCurrent') : t('settings.sessionOther');
+    const meta = document.createElement('p');
+    meta.className = 'muted';
+    const created = new Date(session.createdAt).toLocaleString(localeFor(getLanguage()));
+    const expires = new Date(session.expiresAt).toLocaleDateString(localeFor(getLanguage()));
+    meta.textContent = t('settings.sessionMeta', { created, expires });
+    info.append(title, meta);
+    row.append(info);
+    if (!session.current) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn small danger';
+      btn.textContent = t('settings.sessionRevoke');
+      btn.addEventListener('click', async () => {
+        if (!confirm(t('settings.sessionConfirm'))) return;
+        try {
+          await api(`/api/auth/sessions/${session.id}`, { method: 'DELETE' });
+          await loadSessions();
+          showToast(t('settings.sessionRevoked'));
+        } catch (error) { $('settingsError').textContent = error.message; }
+      });
+      row.append(btn);
+    }
+    box.append(row);
+  }
+}
+
+async function logout() {
   await api('/api/auth/logout', { method: 'POST', body: '{}' });
   currentUser = null;
   showAuth();
-});
+}
+$('logoutBtn').addEventListener('click', () => { logout().catch(() => {}); });
+$('logoutBtnSettings').addEventListener('click', () => { logout().catch(() => {}); });
 
 let searchTimer;
 $('search').addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => loadNotes().catch(console.error), 250);
 });
-$('newNoteBtn').addEventListener('click', () => openEditor());
-$('trashBtn').addEventListener('click', async () => {
-  trashOpen = !trashOpen;
-  $('trashView').classList.toggle('hidden', !trashOpen);
-  $('trashBtn').textContent = trashOpen ? t('notes.hideTrash') : t('notes.trash');
-  if (trashOpen) await loadTrash().catch((e) => console.error(e));
-});
-$('noteTitle').addEventListener('input', markDirty);
-$('noteBody').addEventListener('input', () => { markDirty(); if (previewOpen) renderPreview(); });
+$('fab').addEventListener('click', () => openEditor());
+$('railFab').addEventListener('click', () => openEditor());
+$('noteTitle').addEventListener('input', () => { markDirty(); autoGrowTitle(); });
+$('noteBody').addEventListener('input', () => { markDirty(); updateWordCount(); if (previewOpen) renderPreview(); });
 $('addTagBtn').addEventListener('click', addTagFromInput);
 $('tagInput').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTagFromInput(); }
@@ -890,11 +1128,13 @@ attachDomainAutocomplete($('accountEmail'), $('accountEmailSuggest'));
 
 applyStaticI18n();
 renderColorSwatches();
+renderThemeSeg();
 syncLanguageSelects(getLanguage());
-bindLanguageSelect('languageSelect');
 bindLanguageSelect('authLanguageSelect');
-bindLanguageSelect('accountLanguageSelect');
 setMode('login');
+// Code de récupération masqué par défaut dans les Paramètres.
+showGeneratedRecoveryCode(false);
+setViewTitle();
 
 const resetToken = new URLSearchParams(location.search).get('token');
 if (resetToken) {
