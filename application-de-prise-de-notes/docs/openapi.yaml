@@ -197,7 +197,7 @@ paths:
       summary: Demander le lien de reset par e-mail
       description: |
         Réponse toujours neutre, que le compte existe ou non, pour ne pas
-        révéler l'existence d'un compte. Le lien est valable 30 minutes,
+        révéler l'existence d'un compte. Le lien est valable 1 heure,
         usage unique. L'e-mail est envoyé dans la langue du compte.
       operationId: forgotPassword
       requestBody:
