@@ -1050,6 +1050,15 @@ test('partage : lignes masquées par défaut, visibles à la frappe', () => {
   assert.match(app, /if \(!editing\?\.sharedWith\?\.length && !box\.classList\.contains\('hidden'\)\) box\.textContent = t\('editor\.noRecipients'\)/);
   assert.ok(app.match(/updateShareVisibility\(\)/g).length >= 3, 'updateShareVisibility doit être appelée (rendu + frappe)');
   assert.match(app, /if \(query\.length === 1\) box\.textContent = t\('editor\.shareMinChars'\)/);
+  // La frappe ne rappelle que updateShareVisibility() : c’est elle qui
+  // doit injecter « Aucun destinataire » quand la section devient
+  // visible sans destinataire — sinon la section visible reste vide.
+  assert.match(app, /if \(showRecipients && !hasRecipients\) \$\('sharedWith'\)\.textContent = t\('editor\.noRecipients'\)/);
+  // La recherche est différée : les résultats précédents sont effacés
+  // dès la frappe (saisie ≥ 2 caractères), pour que l’indice
+  // « 2 caractères » de la frappe à 1 caractère ne reste pas visible
+  // pendant l’attente de la recherche.
+  assert.match(app, /\$\('shareResults'\)\.replaceChildren\(\);\n  shareSearchTimer = setTimeout/);
   assert.equal(FRONT_STRINGS.fr['editor.sharedWithTitle'], 'Déjà partagée avec');
   assert.equal(FRONT_STRINGS.en['editor.sharedWithTitle'], 'Already shared with');
 });

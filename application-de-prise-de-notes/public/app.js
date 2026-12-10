@@ -500,6 +500,11 @@ function updateShareVisibility() {
   $('shareModeText').classList.toggle('hidden', !typed);
   $('sharedWithTitle').classList.toggle('hidden', !showRecipients);
   $('sharedWith').classList.toggle('hidden', !showRecipients);
+  // État vide : la section peut devenir visible à la frappe sans que
+  // renderSharedWith() soit rappelé (la frappe n’appelle que cette
+  // fonction) — la mention doit alors être injectée ici, sinon la
+  // section visible reste vide quand la note n’a aucun destinataire.
+  if (showRecipients && !hasRecipients) $('sharedWith').textContent = t('editor.noRecipients');
 }
 
 function renderSharedWith() {
@@ -1205,6 +1210,11 @@ $('shareUsername').addEventListener('input', () => {
   updateShareVisibility();
   const seq = ++shareSearchSeq;
   if (query.length < 2) { renderShareResults([], query); return; }
+  // La recherche est différée (debounce 200 ms) : on efface tout de
+  // suite les résultats précédents, sinon l’indice « 2 caractères »
+  // affiché pour la frappe à 1 caractère resterait visible pendant
+  // l’attente alors que la saisie compte déjà 2 caractères ou plus.
+  $('shareResults').replaceChildren();
   shareSearchTimer = setTimeout(async () => {
     const { users } = await api(`/api/users?q=${encodeURIComponent(query)}`).catch(() => ({ users: [] }));
     if (seq !== shareSearchSeq) return; // réponse périmée, une frappe plus récente a pris le relais
