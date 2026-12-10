@@ -43,6 +43,8 @@ const staticFiles = {
   '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'],
   '/admin.js': ['admin.js', 'text/javascript; charset=utf-8'],
   '/i18n.js': ['i18n.js', 'text/javascript; charset=utf-8'],
+  '/theme.js': ['theme.js', 'text/javascript; charset=utf-8'],
+  '/email-domains.js': ['email-domains.js', 'text/javascript; charset=utf-8'],
   '/openapi.yaml': ['../docs/openapi.yaml', 'application/yaml; charset=utf-8'],
 };
 

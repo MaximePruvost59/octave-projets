@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { query } from './db.js';
 import { HttpError, tokenHash } from './auth.js';
 import { acceptLanguage, serverT, userLanguage } from './i18n.js';
+import { userColor } from './colors.js';
 import { sessionCookie, parseCookies } from './http.js';
 import { sessionDays } from './config.js';
 
@@ -22,7 +23,7 @@ export async function currentUser(req) {
   const token = parseCookies(req).sid;
   if (!token) return null;
   const { rows } = await query(
-    `SELECT u.id, u.username, u.role, u.email, u.language FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.username, u.role, u.email, u.language, u.color FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now() AND u.disabled_at IS NULL`,
     [tokenHash(token)],
   );
@@ -42,5 +43,5 @@ export async function requireAdmin(req) {
 }
 
 export function publicUser(row) {
-  return { id: Number(row.id), username: row.username, role: row.role || 'user', email: row.email || null, language: userLanguage(row) };
+  return { id: Number(row.id), username: row.username, role: row.role || 'user', email: row.email || null, language: userLanguage(row), color: userColor(row) };
 }

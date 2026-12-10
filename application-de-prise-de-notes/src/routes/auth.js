@@ -20,6 +20,7 @@ import { checkAuthRate, recordAuthFailure, clearAuthFailures, forgotAllowed } fr
 import { createSession, requireUser, publicUser } from '../sessions.js';
 import { appBaseUrl, resetTokenMinutes } from '../config.js';
 import { acceptLanguage, normalizeLanguage, serverT, userLanguage } from '../i18n.js';
+import { normalizeColor } from '../colors.js';
 
 export async function handleAuth(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/auth/register') {
@@ -32,7 +33,7 @@ export async function handleAuth(req, res, pathname) {
     try {
       const { rows } = await query(
         `INSERT INTO users(username, username_normalized, password_hash, recovery_code_hash, email, email_normalized, language)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, username, role, email, language`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, username, role, email, language, color`,
         [username, username.toLowerCase(), await hashSecret(password),
          await hashSecret(normalizeRecoveryCode(recoveryCode)),
          email, email ? email.toLowerCase() : null, lang],
@@ -203,7 +204,7 @@ export async function handleAuth(req, res, pathname) {
     try {
       const updated = await query(
         `UPDATE users SET email = $1, email_normalized = $2 WHERE id = $3
-         RETURNING id, username, role, email, language`,
+         RETURNING id, username, role, email, language, color`,
         [email, email ? email.toLowerCase() : null, user.id],
       );
       return sendJson(res, 200, { user: publicUser(updated.rows[0]) });
@@ -231,8 +232,20 @@ export async function handleAuth(req, res, pathname) {
     if (!lang) throw new HttpError(400, serverT(userLanguage(user), 'error.languageInvalid'));
     const { rows } = await query(
       `UPDATE users SET language = $1 WHERE id = $2
-       RETURNING id, username, role, email, language`,
+       RETURNING id, username, role, email, language, color`,
       [lang, user.id],
+    );
+    return sendJson(res, 200, { user: publicUser(rows[0]) });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/color') {
+    const input = await readJson(req);
+    const color = normalizeColor(input.color);
+    if (!color) throw new HttpError(400, serverT(userLanguage(user), 'error.colorInvalid'));
+    const { rows } = await query(
+      `UPDATE users SET color = $1 WHERE id = $2
+       RETURNING id, username, role, email, language, color`,
+      [color, user.id],
     );
     return sendJson(res, 200, { user: publicUser(rows[0]) });
   }

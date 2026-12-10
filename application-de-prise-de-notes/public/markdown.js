@@ -35,6 +35,158 @@ function renderInline(escaped) {
   return out.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codeSpans[Number(i)]}</code>`);
 }
 
+/**
+ * Barre d’outils Markdown de l’éditeur : transformation pure du
+ * texte, sans accès au DOM, pour rester testable unitairement.
+ * applyMarkdownAction(text, start, end, action, placeholders)
+ * renvoie { text, selectionStart, selectionEnd }.
+ *
+ * Comportements repris du prototype Material 3 :
+ * - gras/italique/barré/code : enveloppe la sélection, sinon
+ *   insère le marqueur avec un texte à remplacer (sélectionné) ;
+ * - titres H1/H2/H3, listes, tâches, citation : préfixe appliqué
+ *   ligne par ligne, préfixe existant retiré d’abord ; sur une
+ *   ligne vide, le préfixe seul (ou « # Titre » pour les titres) ;
+ * - liste numérotée : 1., 2., … par ligne ;
+ * - lien, trois cas : sélection = URL → [texte du lien](URL) avec
+ *   le texte sélectionné ; sélection = texte → [texte](https://)
+ *   avec l’URL sélectionnée ; sans sélection → [texte du lien]
+ *   (https://) avec le texte sélectionné ;
+ * - bloc de code : enveloppe la sélection, sinon insère
+ *   ```\ncode\n``` avec « code » sélectionné ;
+ * - séparateur : « --- » entouré de sauts de ligne (un saut ajouté
+ *   si le curseur n’est pas en début de ligne).
+ */
+function wrapSelection(source, start, end, before, after, placeholder) {
+  const sel = source.slice(start, end);
+  if (sel) {
+    return {
+      text: source.slice(0, start) + before + sel + after + source.slice(end),
+      selectionStart: start + before.length,
+      selectionEnd: end + before.length,
+    };
+  }
+  return {
+    text: source.slice(0, start) + before + placeholder + after + source.slice(end),
+    selectionStart: start + before.length,
+    selectionEnd: start + before.length + placeholder.length,
+  };
+}
+
+const STRIP_LIST_PREFIX = /^\s*(?:[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+)/;
+
+function mapLines(source, start, end, transform) {
+  const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+  let lineEnd = source.indexOf('\n', end);
+  if (lineEnd === -1) lineEnd = source.length;
+  // Sélection qui se termine en début de ligne : la ligne suivante
+  // (vide) ne fait pas partie de la sélection.
+  if (end > start && source[end - 1] === '\n') lineEnd = end - 1;
+  const before = source.slice(0, lineStart);
+  const after = source.slice(lineEnd);
+  const mapped = source.slice(lineStart, lineEnd).split('\n').map(transform).join('\n');
+  return {
+    text: before + mapped + after,
+    selectionStart: lineStart,
+    selectionEnd: lineStart + mapped.length,
+  };
+}
+
+export function applyMarkdownAction(text, start, end, action, ph = {}) {
+  const source = String(text ?? '');
+  const placeholders = {
+    bold: 'bold text', italic: 'italic text', strike: 'struck text',
+    title: 'Heading', code: 'code', linkText: 'link text', linkUrl: 'https://',
+    ...ph,
+  };
+  const sel = source.slice(start, end);
+
+  switch (action) {
+    case 'bold': return wrapSelection(source, start, end, '**', '**', placeholders.bold);
+    case 'italic': return wrapSelection(source, start, end, '*', '*', placeholders.italic);
+    case 'strike': return wrapSelection(source, start, end, '~~', '~~', placeholders.strike);
+    case 'code': return wrapSelection(source, start, end, '`', '`', placeholders.code);
+    case 'h1': case 'h2': case 'h3': {
+      const level = Number(action[1]);
+      const prefix = '#'.repeat(level);
+      return mapLines(source, start, end, (line) => {
+        const stripped = line.replace(/^#{1,}\s?/, '');
+        return stripped ? `${prefix} ${stripped}` : `${prefix} ${placeholders.title}`;
+      });
+    }
+    case 'ul':
+      return mapLines(source, start, end, (line) => {
+        const stripped = line.replace(STRIP_LIST_PREFIX, '');
+        return stripped ? `- ${stripped}` : '- ';
+      });
+    case 'ol':
+      return mapLines(source, start, end, (line, i) => {
+        const stripped = line.replace(STRIP_LIST_PREFIX, '');
+        return stripped ? `${i + 1}. ${stripped}` : `${i + 1}. `;
+      });
+    case 'task':
+      return mapLines(source, start, end, (line) => {
+        const stripped = line.replace(STRIP_LIST_PREFIX, '');
+        return stripped ? `- [ ] ${stripped}` : '- [ ] ';
+      });
+    case 'quote':
+      return mapLines(source, start, end, (line) => {
+        const stripped = line.replace(/^>\s?/, '');
+        return stripped ? `> ${stripped}` : '> ';
+      });
+    case 'link': {
+      if (sel) {
+        if (/^https?:\/\/\S+$/.test(sel.trim())) {
+          const url = sel.trim();
+          return {
+            text: source.slice(0, start) + `[${placeholders.linkText}](${url})` + source.slice(end),
+            selectionStart: start + 1,
+            selectionEnd: start + 1 + placeholders.linkText.length,
+          };
+        }
+        const urlStart = start + sel.length + 3;
+        return {
+          text: source.slice(0, start) + `[${sel}](${placeholders.linkUrl})` + source.slice(end),
+          selectionStart: urlStart,
+          selectionEnd: urlStart + placeholders.linkUrl.length,
+        };
+      }
+      const insert = `[${placeholders.linkText}](${placeholders.linkUrl})`;
+      return {
+        text: source.slice(0, start) + insert + source.slice(end),
+        selectionStart: start + 1,
+        selectionEnd: start + 1 + placeholders.linkText.length,
+      };
+    }
+    case 'codeblock': {
+      if (sel) {
+        return {
+          text: source.slice(0, start) + '```\n' + sel + '\n```' + source.slice(end),
+          selectionStart: start + 4,
+          selectionEnd: start + 4 + sel.length,
+        };
+      }
+      const insert = '```\n' + placeholders.code + '\n```';
+      return {
+        text: source.slice(0, start) + insert + source.slice(end),
+        selectionStart: start + 4,
+        selectionEnd: start + 4 + placeholders.code.length,
+      };
+    }
+    case 'hr': {
+      const atLineStart = start === 0 || source[start - 1] === '\n';
+      const insert = (atLineStart ? '' : '\n') + '---\n\n';
+      const pos = start + insert.length;
+      return {
+        text: source.slice(0, start) + insert + source.slice(end),
+        selectionStart: pos,
+        selectionEnd: pos,
+      };
+    }
+    default:
+      return { text: source, selectionStart: start, selectionEnd: end };
+  }
+}
 export function renderMarkdown(source) {
   const lines = String(source ?? '').split('\n');
   const html = [];

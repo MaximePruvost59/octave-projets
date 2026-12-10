@@ -461,6 +461,41 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/auth/color:
+    post:
+      tags: [Authentification]
+      summary: Changer sa couleur source (connecté)
+      operationId: setColor
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [color]
+              properties:
+                color:
+                  type: string
+                  enum: [bordeaux, violet, bleu, vert, orange, turquoise, rose, dore, indigo, brun-cafe]
+      responses:
+        '200':
+          description: Couleur enregistrée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+        '400':
+          description: Couleur invalide.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/me:
     get:
       tags: [Compte]
@@ -829,6 +864,8 @@ paths:
       summary: Rechercher un utilisateur à qui partager
       description: |
         Renvoie une liste vide si `q` est absent ou fait moins de 2 caractères.
+        Correspondance partielle sur le nom d’utilisateur ou sur l’adresse
+        e-mail renseignée (seul le nom est renvoyé, jamais l’e-mail).
         8 résultats maximum, l'utilisateur courant et les comptes désactivés exclus.
       operationId: searchUsers
       security:
@@ -861,7 +898,7 @@ paths:
   /api/notes/{id}/shares:
     post:
       tags: [Partage]
-      summary: Partager une note avec un utilisateur
+      summary: Partager une note avec un utilisateur (nom ou e-mail)
       operationId: shareNote
       security:
         - session: []
@@ -873,10 +910,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [userId]
+              description: Nom d’utilisateur ou adresse e-mail renseignée sur le compte du destinataire. Même 404 neutre quand aucun compte ne correspond.
               properties:
-                userId:
-                  type: integer
+                username:
+                  type: string
+                  description: Nom d’utilisateur du destinataire.
+                email:
+                  type: string
+                  format: email
+                  description: Adresse e-mail renseignée sur le compte du destinataire (prioritaire si fournie).
       responses:
         '201':
           description: Note partagée.
@@ -1138,6 +1180,9 @@ components:
         language:
           type: string
           enum: [fr, en]
+        color:
+          type: string
+          enum: [bordeaux, violet, bleu, vert, orange, turquoise, rose, dore, indigo, brun-cafe]
     AdminUser:
       allOf:
         - $ref: '#/components/schemas/PublicUser'

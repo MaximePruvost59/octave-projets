@@ -1103,3 +1103,107 @@ test('interface : sélecteur de langue et module i18n servis', async () => {
   assert.match(adminHtml, /id="languageSelect"/);
   assert.match(adminHtml, /id="authLanguageSelect"/);
 });
+
+test('couleur : défaut bordeaux, bascule via l’API, persistance en base', async () => {
+  const name = `coloruser_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  assert.equal(reg.data.user.color, 'bordeaux');
+  const cookie = reg.cookie;
+
+  const toViolet = await request('/api/auth/color', { method: 'POST', cookie, body: { color: 'violet' } });
+  assert.equal(toViolet.status, 200);
+  assert.equal(toViolet.data.user.color, 'violet');
+  assert.equal((await request('/api/me', { cookie })).data.user.color, 'violet');
+
+  // Couleur invalide refusée, message localisé (compte en anglais).
+  await request('/api/auth/language', { method: 'POST', cookie, body: { language: 'en' } });
+  const bad = await request('/api/auth/color', { method: 'POST', cookie, body: { color: 'magenta' } });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.data.error, 'Invalid color.');
+  assert.equal((await request('/api/me', { cookie })).data.user.color, 'violet');
+
+  const back = await request('/api/auth/color', { method: 'POST', cookie, body: { color: '  BLEU ' } });
+  assert.equal(back.status, 200);
+  assert.equal(back.data.user.color, 'bleu');
+  assert.equal((await request('/api/auth/language', { method: 'POST', body: { language: 'en' } })).status, 401);
+});
+
+test('partage par e-mail : recherche par e-mail, partage, réponse neutre', async () => {
+  const owner = `mailowner_${suffix}z`;
+  const guest = `mailguest_${suffix}z`;
+  const guestEmail = `mailguest_${suffix}@exemple.fr`;
+  const ownerCookie = await registerUser(owner);
+  const guestReg = await request('/api/auth/register', {
+    method: 'POST', body: { username: guest, password, email: guestEmail },
+  });
+  assert.equal(guestReg.status, 201);
+  const guestCookie = guestReg.cookie;
+
+  const created = await request('/api/notes', {
+    method: 'POST', cookie: ownerCookie, body: { title: 'À partager par e-mail', body: 'contenu' },
+  });
+  assert.equal(created.status, 201);
+  const id = created.data.note.id;
+
+  // Recherche par fragment d’e-mail : l’invité est trouvé, sans que
+  // son adresse ne soit jamais renvoyée.
+  const byEmail = (await request(`/api/users?q=${encodeURIComponent(`mailguest_${suffix}@exemple`)}`, { cookie: ownerCookie })).data.users;
+  assert.deepEqual(byEmail.map((u) => u.username), [guest]);
+  assert.ok(!('email' in byEmail[0]));
+  const byFullEmail = (await request(`/api/users?q=${encodeURIComponent(guestEmail.toUpperCase())}`, { cookie: ownerCookie })).data.users;
+  assert.deepEqual(byFullEmail.map((u) => u.username), [guest]);
+
+  // Partage par e-mail, casse libre.
+  const share = await request(`/api/notes/${id}/shares`, {
+    method: 'POST', cookie: ownerCookie, body: { email: guestEmail.toUpperCase() },
+  });
+  assert.equal(share.status, 201);
+  assert.equal(share.data.user.username, guest);
+  const guestList = await request('/api/notes', { cookie: guestCookie });
+  assert.ok(guestList.data.shared.some((n) => n.id === id));
+
+  // E-mail inconnu : même 404 neutre qu’un nom inconnu, sans révéler
+  // si l’adresse existe ; e-mail invalide : 400 ; son propre e-mail : 400.
+  const unknownEmail = await request(`/api/notes/${id}/shares`, {
+    method: 'POST', cookie: ownerCookie, body: { email: `personne_${suffix}@exemple.fr` },
+  });
+  const unknownUser = await request(`/api/notes/${id}/shares`, {
+    method: 'POST', cookie: ownerCookie, body: { username: `personne_${suffix}` },
+  });
+  assert.equal(unknownEmail.status, 404);
+  assert.equal(unknownUser.status, 404);
+  assert.equal(unknownEmail.data.error, unknownUser.data.error);
+  assert.equal((await request(`/api/notes/${id}/shares`, {
+    method: 'POST', cookie: ownerCookie, body: { email: 'pas-un-email' },
+  })).status, 400);
+  // Recherche sans résultat pour un e-mail inconnu.
+  assert.deepEqual((await request(`/api/users?q=${encodeURIComponent(`personne_${suffix}@exemple.fr`)}`, { cookie: ownerCookie })).data.users, []);
+});
+
+test('interface : fichiers couleur et domaines servis, barre Markdown présente', async () => {
+  const theme = await fetch(`${base}/theme.js`);
+  assert.equal(theme.status, 200);
+  const themeText = await theme.text();
+  assert.match(themeText, /SUPPORTED_COLORS/);
+  assert.match(themeText, /#904a57/);
+  assert.match(themeText, /applyColor/);
+
+  const domains = await fetch(`${base}/email-domains.js`);
+  assert.equal(domains.status, 200);
+  const domainsText = await domains.text();
+  assert.match(domainsText, /EMAIL_DOMAINS/);
+  assert.match(domainsText, /gmail\.com/);
+  assert.match(domainsText, /suggestEmailDomains/);
+
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /id="mdToolbar"/);
+  for (const action of ['bold', 'italic', 'strike', 'h1', 'h2', 'h3', 'ul', 'ol', 'task', 'link', 'code', 'codeblock', 'quote', 'hr']) {
+    assert.ok(html.includes(`data-md="${action}"`), `bouton Markdown manquant: ${action}`);
+  }
+  assert.match(html, /id="colorSwatches"/);
+  assert.match(html, /id="emailSuggest"/);
+  const app = await (await fetch(`${base}/app.js`)).text();
+  assert.match(app, /applyMarkdownAction/);
+  assert.match(app, /\/api\/auth\/color/);
+});

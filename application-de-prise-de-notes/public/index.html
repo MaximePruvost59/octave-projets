@@ -42,7 +42,7 @@
       <p id="authIntro" class="muted">Retrouvez vos notes et celles partagées avec vous.</p>
       <form id="authForm">
         <label id="usernameLabel">Nom d’utilisateur<input id="username" autocomplete="username" required minlength="3" maxlength="40"></label>
-        <label id="emailLabel" class="hidden">Adresse e-mail (optionnel)<input id="email" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"></label>
+        <label id="emailLabel" class="hidden">Adresse e-mail (optionnel)<span class="email-field"><input id="email" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"><span id="emailSuggest" class="email-suggest hidden"></span></span></label>
         <label id="passwordLabel">Mot de passe<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
         <label id="recoveryLabel" class="hidden">Code de récupération<input id="recoveryCode" autocomplete="off" data-i18n-placeholder="auth.recoveryPlaceholder" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
         <p id="authError" class="error" role="alert"></p>
@@ -100,7 +100,7 @@
     <form id="changeEmailForm">
       <h3 data-i18n="account.email">Adresse e-mail</h3>
       <p class="muted" data-i18n="account.emailIntro">Optionnelle : elle permet de réinitialiser votre mot de passe par e-mail. Laissez vide pour la retirer.</p>
-      <label><span data-i18n="account.emailLabel">Adresse e-mail</span><input id="accountEmail" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"></label>
+      <label><span data-i18n="account.emailLabel">Adresse e-mail</span><span class="email-field"><input id="accountEmail" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"><span id="accountEmailSuggest" class="email-suggest hidden"></span></span></label>
       <label><span data-i18n="account.emailPassword">Mot de passe</span><input id="emailPassword" type="password" autocomplete="current-password" required></label>
       <button class="btn primary" type="submit" data-i18n="account.emailSubmit">Enregistrer l’e-mail</button>
     </form>
@@ -114,6 +114,12 @@
     <section class="account-export">
       <h3 data-i18n="account.language">Langue</h3>
       <label class="lang-picker"><select id="accountLanguageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label>
+    </section>
+    <section class="account-export">
+      <h3 data-i18n="account.color">Couleur</h3>
+      <p class="muted" data-i18n="account.colorIntro">Teinte de l’interface, appliquée immédiatement et enregistrée sur votre compte.</p>
+      <div id="colorSwatches" class="color-swatches" role="group" aria-label="Couleur" data-i18n-aria-label="account.color"></div>
+      <p id="colorSaved" class="ok" role="status"></p>
     </section>
     <section class="account-export">
       <h3 data-i18n="account.export">Exporter mes notes</h3>
@@ -134,6 +140,25 @@
         <button id="closeEditor" class="icon-btn" type="button" data-i18n-aria-label="editor.close" aria-label="Fermer">×</button>
       </div>
       <input id="noteTitle" maxlength="200" data-i18n-placeholder="editor.titlePlaceholder" placeholder="Titre">
+      <div id="mdToolbar" class="md-toolbar" role="toolbar" aria-label="Barre d’outils Markdown" data-i18n-aria-label="editor.mdToolbarLabel">
+        <button type="button" class="md-btn" data-md="bold" title="Gras" data-i18n-title="editor.mdBold" aria-label="Gras" data-i18n-aria-label="editor.mdBold"><b>B</b></button>
+        <button type="button" class="md-btn" data-md="italic" title="Italique" data-i18n-title="editor.mdItalic" aria-label="Italique" data-i18n-aria-label="editor.mdItalic"><i>I</i></button>
+        <button type="button" class="md-btn" data-md="strike" title="Barré" data-i18n-title="editor.mdStrike" aria-label="Barré" data-i18n-aria-label="editor.mdStrike"><s>S</s></button>
+        <span class="md-sep" aria-hidden="true"></span>
+        <button type="button" class="md-btn" data-md="h1" title="Titre 1" data-i18n-title="editor.mdH1" aria-label="Titre 1" data-i18n-aria-label="editor.mdH1">H1</button>
+        <button type="button" class="md-btn" data-md="h2" title="Titre 2" data-i18n-title="editor.mdH2" aria-label="Titre 2" data-i18n-aria-label="editor.mdH2">H2</button>
+        <button type="button" class="md-btn" data-md="h3" title="Titre 3" data-i18n-title="editor.mdH3" aria-label="Titre 3" data-i18n-aria-label="editor.mdH3">H3</button>
+        <span class="md-sep" aria-hidden="true"></span>
+        <button type="button" class="md-btn" data-md="ul" title="Liste à puces" data-i18n-title="editor.mdUl" aria-label="Liste à puces" data-i18n-aria-label="editor.mdUl">• ≡</button>
+        <button type="button" class="md-btn" data-md="ol" title="Liste numérotée" data-i18n-title="editor.mdOl" aria-label="Liste numérotée" data-i18n-aria-label="editor.mdOl">1. ≡</button>
+        <button type="button" class="md-btn" data-md="task" title="Liste de tâches" data-i18n-title="editor.mdTask" aria-label="Liste de tâches" data-i18n-aria-label="editor.mdTask">☑</button>
+        <span class="md-sep" aria-hidden="true"></span>
+        <button type="button" class="md-btn" data-md="link" title="Lien" data-i18n-title="editor.mdLink" aria-label="Lien" data-i18n-aria-label="editor.mdLink">🔗</button>
+        <button type="button" class="md-btn" data-md="code" title="Code en ligne" data-i18n-title="editor.mdCode" aria-label="Code en ligne" data-i18n-aria-label="editor.mdCode">&lt;/&gt;</button>
+        <button type="button" class="md-btn" data-md="codeblock" title="Bloc de code" data-i18n-title="editor.mdCodeblock" aria-label="Bloc de code" data-i18n-aria-label="editor.mdCodeblock">{ }</button>
+        <button type="button" class="md-btn" data-md="quote" title="Citation" data-i18n-title="editor.mdQuote" aria-label="Citation" data-i18n-aria-label="editor.mdQuote">❝</button>
+        <button type="button" class="md-btn" data-md="hr" title="Séparateur" data-i18n-title="editor.mdHr" aria-label="Séparateur" data-i18n-aria-label="editor.mdHr">—</button>
+      </div>
       <textarea id="noteBody" rows="12" maxlength="50000" data-i18n-placeholder="editor.bodyPlaceholder" placeholder="Écrivez votre note… (Markdown léger accepté : **gras**, # titre, - [ ] tâche)"></textarea>
       <div class="preview-box">
         <button id="previewBtn" class="btn ghost small" type="button" data-i18n="editor.previewShow">Aperçu Markdown</button>
@@ -157,6 +182,7 @@
         <div id="sharedWith" class="chips"></div>
         <div class="share-search">
           <input id="shareUsername" type="search" autocomplete="off" data-i18n-placeholder="editor.searchUserPlaceholder" placeholder="Rechercher un utilisateur à ajouter…">
+          <p class="muted share-hint" data-i18n="editor.shareEmailHint">Vous pouvez aussi saisir une adresse e-mail renseignée sur le compte.</p>
           <div id="shareResults" class="share-results" aria-live="polite"></div>
         </div>
       </div>

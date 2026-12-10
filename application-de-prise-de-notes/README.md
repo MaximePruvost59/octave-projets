@@ -6,6 +6,7 @@ Version autonome de **Notave**, l’application de notes au fedora : interface w
 
 - Inscription simplement avec un **nom d’utilisateur unique** (insensible à la casse) et un mot de passe, connexion, déconnexion
 - **Français / English** : sélecteur de langue sur l’écran de connexion, dans l’app et dans le panel admin ; la préférence est stockée en base (`users.language`, défaut `fr`) et en `localStorage` avant connexion, la bascule est immédiate sans rechargement, et l’e-mail de réinitialisation est envoyé dans la langue du compte
+- **Couleur source** : 10 couleurs (Bordeaux, Violet, Bleu, Vert, Orange, Turquoise, Rose, Doré, Indigo, Brun café), Bordeaux par défaut ; le choix se fait dans « Mon compte », est appliqué immédiatement, stocké en base (`users.color`) et en `localStorage` avant connexion
 - Mots de passe hachés avec **scrypt** (sel aléatoire par utilisateur)
 - **Code de récupération** généré à l’inscription, affiché une seule fois, stocké haché en base : il permet de réinitialiser un mot de passe oublié (rotation du code après usage, invalidation de toutes les sessions). Régénérable depuis « Mon compte »
 - **E-mail optionnel** (à l’inscription ou dans « Mon compte », unique si renseigné) et **réinitialisation par e-mail** via SMTP : lien à usage unique valable 30 minutes, jeton stocké haché, réponse toujours neutre (pas d’énumération de comptes). Sans SMTP configuré, le code de récupération reste le repli
@@ -16,14 +17,16 @@ Version autonome de **Notave**, l’application de notes au fedora : interface w
 - **Recherche insensible aux accents et à la casse** : « idees ete » retrouve « Idées d’été » ; tous les mots doivent correspondre (ET logique), étiquettes incluses
 - **Export** des notes accessibles (hors corbeille) en **Markdown** ou **JSON** téléchargeable, partages inclus avec leur propriétaire, depuis « Mon compte »
 - **Aperçu Markdown léger** dans l’éditeur : titres, gras/italique, listes, cases à cocher cliquables (elles basculent l’état dans le texte), liens sûrs ; tout HTML injecté est échappé
+- **Barre d’outils Markdown** dans l’éditeur : gras, italique, barré, titres H1/H2/H3, listes à puces et numérotées, tâches, lien, code en ligne, bloc de code, citation et séparateur ; elle enveloppe la sélection ou insère un texte à remplacer, et rebascule en Édition depuis l’aperçu
 - **Historique des versions** : état précédent conservé avant chaque modification de contenu (20 versions maximum par note, sauvegardes d’une même session d’écriture regroupées), restauration réversible, accessible au propriétaire et aux destinataires du partage
 - **Sauvegarde automatique** pendant l’écriture (debounce ~800 ms) avec indicateur d’état ; le bouton « Enregistrer » reste disponible et une erreur réseau ne perd pas le texte
 - **Corbeille** : suppression douce, restauration, suppression définitive, purge automatique après 30 jours ; les notes en corbeille sont exclues des listes, de la recherche et des partages
 - **Étiquettes** : jusqu’à 10 par note (30 caractères maximum, normalisées en minuscules), affichées sur les cartes et filtrables
 - Partage entre utilisateurs :
-  - le propriétaire ajoute/retire des destinataires et voit la liste ; l’ajout passe par une recherche (2 caractères minimum, 8 résultats maximum, insensible à la casse et aux accents), sans jamais exposer l’annuaire complet des comptes ;
+  - le propriétaire ajoute/retire des destinataires et voit la liste ; l’ajout passe par une recherche (2 caractères minimum, 8 résultats maximum, insensible à la casse et aux accents), sans jamais exposer l’annuaire complet des comptes ; la recherche accepte un nom d’utilisateur **ou une adresse e-mail** renseignée sur le compte, et le partage peut aussi se faire directement par e-mail (même réponse neutre quand aucun compte ne correspond, sans révéler si l’adresse existe) ;
   - le destinataire voit la note dans « Partagées avec moi », peut la modifier et quitter le partage ;
   - suppression, épinglage et re-partage réservés au propriétaire, contrôlés côté serveur sur chaque route
+- **Autocomplétion des domaines e-mail** à l’inscription et dans « Mon compte » : après le @, les domaines courants sont proposés (gmail.com, icloud.com, outlook.com, …), sélection au clic, à Entrée/Tab ou aux flèches
 - Validation des entrées et requêtes SQL paramétrées
 
 ## Architecture
@@ -38,14 +41,17 @@ application-de-prise-de-notes/
 │   ├── 003_email_password_reset.sql  # e-mail optionnel, jetons de reset
 │   ├── 004_trash_and_tags.sql        # corbeille (deleted_at), étiquettes
 │   ├── 005_versions_and_tag_case.sql  # historique des versions, étiquettes en minuscules
-│   └── 006_language.sql            # langue préférée du compte (fr/en, défaut fr)
+│   ├── 006_language.sql            # langue préférée du compte (fr/en, défaut fr)
+│   └── 007_color.sql               # couleur source du compte (10 couleurs, défaut bordeaux)
 ├── public/               # Interface Liquid Glass (HTML/CSS/JS, sans build)
 │   ├── index.html        # Application
 │   ├── admin.html        # Panel d’administration (/admin)
 │   ├── styles.css
 │   ├── app.js
 │   ├── i18n.js           # Chaînes front fr/en, bascule immédiate, persistance localStorage
-│   ├── markdown.js       # Rendu Markdown léger échappé (aperçu, cases à cocher)
+│   ├── theme.js          # Couleur source : liste, hexadécimaux, application, persistance localStorage
+│   ├── email-domains.js  # Domaines e-mail proposés après le @, suggestions et complétion
+│   ├── markdown.js       # Rendu Markdown léger échappé (aperçu, cases à cocher) et barre d’outils
 │   └── admin.js
 ├── src/
 │   ├── server.js         # Point d’entrée : dispatch HTTP + fichiers statiques
@@ -57,6 +63,7 @@ application-de-prise-de-notes/
 │   ├── auth.js           # Hachage scrypt, codes de récupération, validation
 │   ├── mailer.js         # Envoi SMTP (reset par e-mail, fr/en selon la langue du compte), inactif sans configuration
 │   ├── i18n.js           # Chaînes serveur fr/en, langue du compte, Accept-Language
+│   ├── colors.js         # Couleurs source : liste, hexadécimaux, validation
 │   ├── db.js             # Pool PostgreSQL (DATABASE_URL ou variables PG*)
 │   ├── migrate.js        # Applique les migrations SQL versionnées
 │   ├── seed-admin.js     # Crée/met à jour le compte admin (variables d’environnement)

@@ -7,11 +7,17 @@
  * Le helper api() est dupliqué dans admin.js à dessein : deux pages
  * indépendantes, pas de module partagé à charger.
  */
-import { renderMarkdown } from '/markdown.js';
+import { renderMarkdown, applyMarkdownAction } from '/markdown.js';
 import {
   applyStaticI18n, getLanguage, hasStoredLanguage, localeFor, normalizeLanguage, setLanguage as setI18nLanguage,
   storeLanguage, storedLanguage, t,
 } from '/i18n.js';
+import {
+  SUPPORTED_COLORS, applyColor, hasStoredColor, storeColor, storedColor,
+} from '/theme.js';
+import {
+  completeEmailDomain, isCompleteEmail, suggestEmailDomains,
+} from '/email-domains.js';
 
 // Langue : stockée en localStorage pour l’écran de connexion, et en
 // base (users.language) une fois connecté. La bascule est immédiate :
@@ -36,6 +42,7 @@ async function applyLanguage(lang, { save = true } = {}) {
   refreshEditorControls();
   renderEditingTags();
   renderSharedWith();
+  renderColorSwatches();
   // Re-rendu synchrone des listes à partir des données déjà chargées,
   // avant tout aller-retour réseau : avant, les cartes n’étaient
   // re-rendues qu’après le POST de la langue puis le GET des notes,
@@ -82,6 +89,9 @@ let saveTimer = null;
 let saveInFlight = null;
 let editorDirty = false;
 let editorVersion = 0;
+// Couleur source de l’interface : appliquée dès le chargement
+// (choix stocké localement), puis celle du compte une fois connecté.
+let currentColor = applyColor(storedColor());
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -94,6 +104,45 @@ async function api(path, options = {}) {
 }
 
 let currentUser = null;
+
+// Couleur source : appliquée immédiatement, stockée localement et,
+// si demandé, enregistrée sur le compte (comme la langue). En cas
+// d’échec réseau, le choix local reste appliqué.
+async function applyUserColor(color, { save = true } = {}) {
+  currentColor = applyColor(color);
+  storeColor(currentColor);
+  renderColorSwatches();
+  if (currentUser && save) {
+    try {
+      const data = await api('/api/auth/color', { method: 'POST', body: JSON.stringify({ color: currentColor }) });
+      currentUser = data.user;
+      return true;
+    } catch { return false; }
+  }
+  return true;
+}
+
+function renderColorSwatches() {
+  const box = $('colorSwatches');
+  if (!box) return;
+  box.replaceChildren();
+  for (const color of SUPPORTED_COLORS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `color-swatch swatch-${color}`;
+    btn.setAttribute('aria-pressed', String(color === currentColor));
+    btn.title = t(`color.${color}`);
+    btn.setAttribute('aria-label', t(`color.${color}`));
+    btn.addEventListener('click', async () => {
+      $('colorSaved').textContent = '';
+      $('accountError').textContent = '';
+      const saved = await applyUserColor(color);
+      $('colorSaved').textContent = saved ? t('account.colorSaved') : '';
+    });
+    box.append(btn);
+  }
+}
+
 function showApp(user) {
   currentUser = user;
   // Un choix explicite fait sur l’écran de connexion prime sur la
@@ -103,6 +152,13 @@ function showApp(user) {
     applyLanguage(storedLanguage(), { save: storedLanguage() !== user.language }).catch(() => {});
   } else if (user.language) {
     applyLanguage(user.language, { save: false }).catch(() => {});
+  }
+  // Même règle pour la couleur : choix local explicite prioritaire,
+  // sinon couleur du compte.
+  if (hasStoredColor()) {
+    applyUserColor(storedColor(), { save: storedColor() !== user.color }).catch(() => {});
+  } else if (user.color) {
+    applyUserColor(user.color, { save: false }).catch(() => {});
   }
   $('authView').classList.add('hidden');
   $('recoveryView').classList.add('hidden');
@@ -390,6 +446,35 @@ $('notePreview').addEventListener('change', (event) => {
   renderPreview();
 });
 
+// Barre d’outils Markdown : insertion dans le texte, avec aperçu
+// correspondant. Cliquer un bouton en mode Aperçu rebascule en
+// Édition (comme dans le prototype).
+function mdPlaceholders() {
+  return {
+    bold: t('editor.mdBoldText'), italic: t('editor.mdItalicText'),
+    strike: t('editor.mdStrikeText'), title: t('editor.mdTitleText'),
+    code: t('editor.mdCodeText'), linkText: t('editor.mdLinkText'), linkUrl: t('editor.mdLinkUrl'),
+  };
+}
+$('mdToolbar').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-md]');
+  if (!btn) return;
+  if (previewOpen) {
+    previewOpen = false;
+    $('notePreview').classList.add('hidden');
+    $('previewBtn').textContent = t('editor.previewShow');
+  }
+  const body = $('noteBody');
+  const result = applyMarkdownAction(
+    body.value, body.selectionStart ?? 0, body.selectionEnd ?? 0,
+    btn.dataset.md, mdPlaceholders(),
+  );
+  body.value = result.text;
+  body.focus();
+  body.setSelectionRange(result.selectionStart, result.selectionEnd);
+  markDirty();
+});
+
 // Historique : 20 dernières versions, restauration réversible
 // (l’état courant est versionné avant restauration, côté serveur).
 /** Re-rend l’historique à partir des versions déjà chargées (synchrone). */
@@ -562,7 +647,7 @@ $('authForm').addEventListener('submit', async (event) => {
 });
 
 $('accountBtn').addEventListener('click', () => {
-  $('accountError').textContent = ''; $('accountOk').textContent = '';
+  $('accountError').textContent = ''; $('accountOk').textContent = ''; $('colorSaved').textContent = '';
   $('newRecoveryCode').classList.add('hidden');
   $('accountEmail').value = currentUser?.email || '';
   $('accountDialog').showModal();
@@ -695,7 +780,19 @@ function renderShareResults(users, query) {
     return;
   }
   const candidates = users.filter((u) => !editing?.sharedWith?.some((s) => s.id === u.id));
-  if (!candidates.length) { box.textContent = t('editor.shareNoUser'); return; }
+  if (!candidates.length) {
+    // Saisie d’un e-mail sans compte associé : message neutre, sans
+    // révéler si l’adresse existe — même absence de résultat que
+    // pour un nom inconnu, côté serveur comme côté interface.
+    if (query.includes('@')) {
+      box.textContent = isCompleteEmail(query)
+        ? t('editor.shareNoEmailAccount', { email: query })
+        : t('editor.shareEmailIncomplete');
+      return;
+    }
+    box.textContent = t('editor.shareNoUser');
+    return;
+  }
   for (const candidate of candidates) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -730,7 +827,69 @@ $('shareUsername').addEventListener('input', () => {
   }, 200);
 });
 
+  // Autocomplétion des domaines e-mail (inscription, « Mon compte ») :
+// après le @, les domaines courants sont proposés, filtrés par le
+// préfixe tapé ; sélection au clic, à Entrée/Tab ou aux flèches,
+// partie locale conservée.
+function attachDomainAutocomplete(input, listEl) {
+  let suggestions = [];
+  let activeIndex = -1;
+  const close = () => {
+    suggestions = [];
+    activeIndex = -1;
+    listEl.replaceChildren();
+    listEl.classList.add('hidden');
+  };
+  const render = () => {
+    listEl.replaceChildren();
+    const local = input.value.slice(0, input.value.indexOf('@') + 1);
+    suggestions.forEach((domain, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = local + domain;
+      if (i === activeIndex) btn.className = 'active';
+      btn.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        input.value = completeEmailDomain(input.value, domain);
+        close();
+        input.focus();
+      });
+      listEl.append(btn);
+    });
+    listEl.classList.toggle('hidden', suggestions.length === 0);
+  };
+  input.addEventListener('input', () => {
+    suggestions = suggestEmailDomains(input.value);
+    activeIndex = suggestions.length ? 0 : -1;
+    render();
+  });
+  input.addEventListener('keydown', (event) => {
+    if (listEl.classList.contains('hidden')) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      activeIndex = (activeIndex + 1) % suggestions.length;
+      render();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      activeIndex = (activeIndex - 1 + suggestions.length) % suggestions.length;
+      render();
+    } else if (event.key === 'Enter' || event.key === 'Tab') {
+      if (activeIndex >= 0 && suggestions[activeIndex]) {
+        event.preventDefault();
+        input.value = completeEmailDomain(input.value, suggestions[activeIndex]);
+        close();
+      }
+    } else if (event.key === 'Escape') {
+      close();
+    }
+  });
+  input.addEventListener('blur', () => { setTimeout(close, 150); });
+}
+attachDomainAutocomplete($('email'), $('emailSuggest'));
+attachDomainAutocomplete($('accountEmail'), $('accountEmailSuggest'));
+
 applyStaticI18n();
+renderColorSwatches();
 syncLanguageSelects(getLanguage());
 bindLanguageSelect('languageSelect');
 bindLanguageSelect('authLanguageSelect');

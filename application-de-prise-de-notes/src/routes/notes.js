@@ -5,7 +5,7 @@
  * (src/server.js) et passé en paramètre.
  */
 import { pool, query } from '../db.js';
-import { HttpError, cleanUsername } from '../auth.js';
+import { HttpError, cleanEmail, cleanUsername } from '../auth.js';
 import { readJson, sendJson } from '../http.js';
 import { publicUser } from '../sessions.js';
 import { serverT, userLanguage } from '../i18n.js';
@@ -24,17 +24,19 @@ if (req.method === 'GET' && pathname === '/api/me') {
 
 // Recherche de destinataires pour le partage : jamais l’annuaire
 // complet. En dessous de 2 caractères, aucun résultat ; au-delà,
-// correspondance partielle sur le nom d’utilisateur (seul nom
-// affiché dans cette version), insensible à la casse et aux
-// accents via foldText, 8 résultats maximum, préfixes d’abord.
-// L’utilisateur courant et les comptes désactivés sont exclus.
+// correspondance partielle sur le nom d’utilisateur OU sur l’adresse
+// e-mail renseignée (seul le nom est renvoyé, jamais l’e-mail),
+// insensible à la casse et aux accents via foldText, 8 résultats
+// maximum, préfixes d’abord. L’utilisateur courant et les comptes
+// désactivés sont exclus.
 if (req.method === 'GET' && pathname === '/api/users') {
   const q = foldText((url.searchParams.get('q') || '').trim());
   if (q.length < 2) return sendJson(res, 200, { users: [] });
   const escaped = q.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
   const { rows } = await query(
     `SELECT id, username FROM users
-     WHERE id <> $1 AND disabled_at IS NULL AND username_normalized LIKE $2 ESCAPE '\\'
+     WHERE id <> $1 AND disabled_at IS NULL
+       AND (username_normalized LIKE $2 ESCAPE '\\' OR email_normalized LIKE $2 ESCAPE '\\')
      ORDER BY (username_normalized LIKE $3 ESCAPE '\\') DESC, username LIMIT 8`,
     [user.id, `%${escaped}%`, `${escaped}%`],
   );
@@ -240,11 +242,24 @@ if (shareMatch && req.method === 'POST') {
   const note = await getAccessibleNote(shareMatch[1], user.id, userLanguage(user));
   if (note.relation !== 'owner') throw new HttpError(403, serverT(userLanguage(user), 'error.onlyOwnerShare'));
   const input = await readJson(req);
-  const username = cleanUsername(input.username, userLanguage(user));
-  const { rows } = await query(
-    'SELECT id, username FROM users WHERE username_normalized = $1 AND disabled_at IS NULL',
-    [username.toLowerCase()],
-  );
+  // Destinataire par nom d’utilisateur OU par adresse e-mail
+  // renseignée sur le compte. Même réponse 404 dans les deux cas
+  // quand aucun compte ne correspond : on ne révèle pas si
+  // l’adresse existe, et aucun e-mail n’est jamais renvoyé.
+  let rows;
+  if (typeof input.email === 'string' && input.email.trim()) {
+    const email = cleanEmail(input.email, userLanguage(user));
+    ({ rows } = await query(
+      'SELECT id, username FROM users WHERE email_normalized = $1 AND disabled_at IS NULL',
+      [email.toLowerCase()],
+    ));
+  } else {
+    const username = cleanUsername(input.username, userLanguage(user));
+    ({ rows } = await query(
+      'SELECT id, username FROM users WHERE username_normalized = $1 AND disabled_at IS NULL',
+      [username.toLowerCase()],
+    ));
+  }
   if (!rows[0]) throw new HttpError(404, serverT(userLanguage(user), 'error.userNotFound'));
   if (Number(rows[0].id) === Number(user.id)) throw new HttpError(400, serverT(userLanguage(user), 'error.alreadyOwner'));
   await query('INSERT INTO note_shares(note_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [note.id, rows[0].id]);

@@ -120,7 +120,18 @@ test('e-mail de reset : salutation sans username', () => {
 
 import { resolveHost } from '../src/config.js';
 import { foldText, matchesSearch, normalizeTag, cleanNote, buildExport } from '../src/notes.js';
-import { renderMarkdown } from '../public/markdown.js';
+import { renderMarkdown, applyMarkdownAction } from '../public/markdown.js';
+import {
+  SUPPORTED_COLORS as SERVER_COLORS, COLOR_HEX as SERVER_HEX,
+  DEFAULT_COLOR as SERVER_DEFAULT_COLOR, normalizeColor, userColor,
+} from '../src/colors.js';
+import {
+  SUPPORTED_COLORS as FRONT_COLORS, COLOR_HEX as FRONT_HEX,
+  DEFAULT_COLOR as FRONT_DEFAULT_COLOR, normalizeColor as frontNormalizeColor,
+} from '../public/theme.js';
+import {
+  EMAIL_DOMAINS, completeEmailDomain, isCompleteEmail, suggestEmailDomains,
+} from '../public/email-domains.js';
 
 test('resolveHost : HOST prioritaire, puis IP (alwaysdata), sinon écoute sur toutes les adresses', () => {
   assert.equal(resolveHost({}), undefined);
@@ -312,9 +323,13 @@ test('i18n front : parité des clés fr/en, aucune clé manquante', () => {
   assert.ok(frKeys.length > 80, `clés front: ${frKeys.length}`);
   // Certains mots s’écrivent pareil dans les deux langues (noms propres,
   // « Admin », « Notes », « Actions », format du code de récupération).
+  // Idem pour des noms de couleurs (Violet, Orange, Turquoise, Indigo),
+  // le mot « code » et le schéma d’URL « https:// ».
   const identicalAllowed = new Set([
     'app.admin', 'auth.recoveryPlaceholder', 'admin.title', 'admin.heading',
     'admin.colNotes', 'admin.colActions', 'admin.roleAdmin',
+    'color.violet', 'color.orange', 'color.turquoise', 'color.indigo',
+    'editor.mdCodeText', 'editor.mdLinkUrl',
   ]);
   for (const key of frKeys) {
     if (!identicalAllowed.has(key)) assert.notEqual(FRONT_STRINGS.en[key], FRONT_STRINGS.fr[key], key);
@@ -564,4 +579,172 @@ test('i18n : les sélecteurs de langue affichent la langue appliquée au chargem
     // applyLanguage (appelée uniquement sur changement ou connexion).
     assert.ok(source.includes('syncLanguageSelects(getLanguage())'), `${file}: syncLanguageSelects(getLanguage()) doit être appelé à l’initialisation`);
   }
+});
+
+// --- Nouvelles features : couleur, barre Markdown, domaines e-mail ---
+
+test('couleur : normalisation, défaut bordeaux, parité front/serveur', () => {
+  assert.equal(normalizeColor('Violet'), 'violet');
+  assert.equal(normalizeColor('  brun-cafe '), 'brun-cafe');
+  assert.equal(normalizeColor('rose'), 'rose');
+  assert.equal(normalizeColor('magenta'), null);
+  assert.equal(normalizeColor(''), null);
+  assert.equal(normalizeColor(undefined), null);
+  assert.equal(userColor({}), 'bordeaux');
+  assert.equal(userColor({ color: 'vert' }), 'vert');
+  assert.equal(userColor({ color: 'inconnue' }), 'bordeaux');
+  // Même liste des deux côtés, même ordre, mêmes hexadécimaux.
+  assert.deepEqual(SERVER_COLORS, FRONT_COLORS);
+  assert.deepEqual(SERVER_HEX, FRONT_HEX);
+  assert.equal(SERVER_DEFAULT_COLOR, FRONT_DEFAULT_COLOR);
+  assert.equal(SERVER_DEFAULT_COLOR, 'bordeaux');
+  assert.equal(SERVER_COLORS.length, 10);
+  assert.equal(FRONT_HEX.bordeaux, '#904a57');
+  assert.equal(FRONT_HEX.indigo, '#4353a8');
+  assert.equal(frontNormalizeColor('BLEU'), 'bleu');
+  assert.equal(frontNormalizeColor('xx'), null);
+  // Chaque couleur a un nom traduit des deux côtés.
+  for (const color of SERVER_COLORS) {
+    assert.ok(`color.${color}` in FRONT_STRINGS.fr, `nom fr manquant: ${color}`);
+    assert.ok(`color.${color}` in FRONT_STRINGS.en, `nom en manquant: ${color}`);
+  }
+  assert.equal(serverT('fr', 'error.colorInvalid'), 'Couleur invalide.');
+  assert.equal(serverT('en', 'error.colorInvalid'), 'Invalid color.');
+});
+
+test('couleur : variables CSS définies pour chaque couleur, bordeaux par défaut', () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const css = readFileSync(path.join(root, '../public/styles.css'), 'utf8');
+  assert.match(css, /:root\s*{[^}]*--c-deep:\s*#7a1f35/);
+  for (const color of SERVER_COLORS) {
+    assert.ok(css.includes(`:root[data-color="${color}"]`), `règle CSS manquante: ${color}`);
+    assert.ok(css.includes(`.swatch-${color}`), `pastille CSS manquante: ${color}`);
+  }
+  // Les accents durs (aurora, boutons, liens) passent par les variables :
+  // les hex bordeaux ne doivent plus apparaître qu’en définition de
+  // variables ou en fond de pastille du sélecteur de couleur.
+  const withoutVars = css
+    .replace(/:root[^{]*\{[^}]*\}/g, '')
+    .replace(/\.swatch-[a-z-]+\s*\{[^}]*\}/g, '');
+  assert.doesNotMatch(withoutVars, /#a63a55|#e3b7c1|#f3e7ea|#33131d|#7a1f35|#904a57/);
+  assert.match(css, /\.btn\.primary \{ background: linear-gradient\(135deg, var\(--c-pale\), var\(--c-light\)\)/);
+});
+
+test('domaines e-mail : liste exacte du prototype, suggestions et complétion', () => {
+  assert.deepEqual(EMAIL_DOMAINS, [
+    'gmail.com', 'icloud.com', 'outlook.com', 'outlook.fr',
+    'hotmail.com', 'hotmail.fr', 'yahoo.com', 'yahoo.fr',
+    'proton.me', 'protonmail.com', 'free.fr', 'orange.fr',
+    'bbox.fr', 'laposte.net',
+  ]);
+  assert.equal(suggestEmailDomains('vous@').length, 14);
+  assert.deepEqual(suggestEmailDomains('vous@g'), ['gmail.com']);
+  assert.deepEqual(suggestEmailDomains('vous@out'), ['outlook.com', 'outlook.fr']);
+  assert.deepEqual(suggestEmailDomains('vous@proton'), ['proton.me', 'protonmail.com']);
+  // Pas de suggestion sans @, sans partie locale, ou domaine déjà complet.
+  assert.deepEqual(suggestEmailDomains('vous'), []);
+  assert.deepEqual(suggestEmailDomains('@gmail.com'), []);
+  assert.deepEqual(suggestEmailDomains('vous@'), suggestEmailDomains('vous@'));
+  assert.deepEqual(suggestEmailDomains('vous@gmail.com'), []);
+  assert.deepEqual(suggestEmailDomains('vous@zzz'), []);
+  assert.deepEqual(suggestEmailDomains(''), []);
+  assert.equal(completeEmailDomain('vous@gm', 'gmail.com'), 'vous@gmail.com');
+  assert.equal(completeEmailDomain('marie.durand@out', 'outlook.fr'), 'marie.durand@outlook.fr');
+  assert.equal(isCompleteEmail('marie.durand@gmail.com'), true);
+  assert.equal(isCompleteEmail('marie@'), false);
+  assert.equal(isCompleteEmail('marie@gmail'), false);
+  assert.equal(isCompleteEmail('marie'), false);
+});
+
+const MD_PH = {
+  bold: 'texte en gras', italic: 'texte en italique', strike: 'texte barré',
+  title: 'Titre', code: 'code', linkText: 'texte du lien', linkUrl: 'https://',
+};
+
+test('barre Markdown : enveloppe la sélection ou insère un texte à remplacer', () => {
+  let r = applyMarkdownAction('Bonjour monde', 8, 13, 'bold', MD_PH);
+  assert.equal(r.text, 'Bonjour **monde**');
+  assert.deepEqual([r.selectionStart, r.selectionEnd], [10, 15]);
+  r = applyMarkdownAction('Bonjour ', 8, 8, 'bold', MD_PH);
+  assert.equal(r.text, 'Bonjour **texte en gras**');
+  assert.equal(r.text.slice(r.selectionStart, r.selectionEnd), 'texte en gras');
+  r = applyMarkdownAction('abc', 3, 3, 'italic', MD_PH);
+  assert.equal(r.text, 'abc*texte en italique*');
+  r = applyMarkdownAction('abc', 3, 3, 'strike', MD_PH);
+  assert.equal(r.text, 'abc~~texte barré~~');
+  r = applyMarkdownAction('abc', 3, 3, 'code', MD_PH);
+  assert.equal(r.text, 'abc`code`');
+  assert.equal(r.text.slice(r.selectionStart, r.selectionEnd), 'code');
+  // Action inconnue : texte inchangé.
+  r = applyMarkdownAction('abc', 1, 2, 'inconnue', MD_PH);
+  assert.equal(r.text, 'abc');
+  assert.deepEqual([r.selectionStart, r.selectionEnd], [1, 2]);
+});
+
+test('barre Markdown : titres, listes, tâches et citation ligne par ligne', () => {
+  let r = applyMarkdownAction('Titre\nCorps', 0, 0, 'h1', MD_PH);
+  assert.equal(r.text, '# Titre\nCorps');
+  r = applyMarkdownAction('# Ancien\nCorps', 0, 0, 'h2', MD_PH);
+  assert.equal(r.text, '## Ancien\nCorps');
+  r = applyMarkdownAction('', 0, 0, 'h3', MD_PH);
+  assert.equal(r.text, '### Titre');
+  r = applyMarkdownAction('a\nb\nc', 0, 5, 'ul', MD_PH);
+  assert.equal(r.text, '- a\n- b\n- c');
+  r = applyMarkdownAction('- a\n- b', 0, 7, 'ol', MD_PH);
+  assert.equal(r.text, '1. a\n2. b');
+  r = applyMarkdownAction('1. a\n2. b', 0, 9, 'task', MD_PH);
+  assert.equal(r.text, '- [ ] a\n- [ ] b');
+  r = applyMarkdownAction('', 0, 0, 'task', MD_PH);
+  assert.equal(r.text, '- [ ] ');
+  r = applyMarkdownAction('Une phrase', 0, 10, 'quote', MD_PH);
+  assert.equal(r.text, '> Une phrase');
+  r = applyMarkdownAction('> Déjà cité', 0, 12, 'quote', MD_PH);
+  assert.equal(r.text, '> Déjà cité');
+});
+
+test('barre Markdown : lien (trois cas), bloc de code et séparateur', () => {
+  // Sélection = URL : le texte du lien est sélectionné.
+  let r = applyMarkdownAction('Voir https://exemple.fr', 5, 23, 'link', MD_PH);
+  assert.equal(r.text, 'Voir [texte du lien](https://exemple.fr)');
+  assert.equal(r.text.slice(r.selectionStart, r.selectionEnd), 'texte du lien');
+  // Sélection = texte : l’URL est sélectionnée.
+  r = applyMarkdownAction('Voir ce site', 5, 12, 'link', MD_PH);
+  assert.equal(r.text, 'Voir [ce site](https://)');
+  assert.equal(r.text.slice(r.selectionStart, r.selectionEnd), 'https://');
+  // Sans sélection : le texte du lien est sélectionné.
+  r = applyMarkdownAction('Voir ', 5, 5, 'link', MD_PH);
+  assert.equal(r.text, 'Voir [texte du lien](https://)');
+  assert.equal(r.text.slice(r.selectionStart, r.selectionEnd), 'texte du lien');
+  // Bloc de code : sélection enveloppée, sinon placeholder sélectionné.
+  r = applyMarkdownAction('x = 1', 0, 5, 'codeblock', MD_PH);
+  assert.equal(r.text, '```\nx = 1\n```');
+  r = applyMarkdownAction('', 0, 0, 'codeblock', MD_PH);
+  assert.equal(r.text, '```\ncode\n```');
+  assert.equal(r.text.slice(r.selectionStart, r.selectionEnd), 'code');
+  // Séparateur : saut de ligne ajouté hors début de ligne.
+  r = applyMarkdownAction('Ligne', 5, 5, 'hr', MD_PH);
+  assert.equal(r.text, 'Ligne\n---\n\n');
+  r = applyMarkdownAction('Ligne\n', 6, 6, 'hr', MD_PH);
+  assert.equal(r.text, 'Ligne\n---\n\n');
+});
+
+test('interface : barre Markdown, couleur et autocomplétion servies', () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const html = readFileSync(path.join(root, '../public/index.html'), 'utf8');
+  assert.match(html, /id="mdToolbar"/);
+  for (const action of ['bold', 'italic', 'strike', 'h1', 'h2', 'h3', 'ul', 'ol', 'task', 'link', 'code', 'codeblock', 'quote', 'hr']) {
+    assert.ok(html.includes(`data-md="${action}"`), `bouton Markdown manquant: ${action}`);
+  }
+  assert.match(html, /id="colorSwatches"/);
+  assert.match(html, /data-i18n="account\.color"/);
+  assert.match(html, /id="emailSuggest"/);
+  assert.match(html, /id="accountEmailSuggest"/);
+  assert.match(html, /data-i18n="editor\.shareEmailHint"/);
+  assert.doesNotMatch(html, /datalist/);
+  const app = readFileSync(path.join(root, '../public/app.js'), 'utf8');
+  assert.match(app, /applyMarkdownAction/);
+  assert.match(app, /\/api\/auth\/color/);
+  assert.match(app, /attachDomainAutocomplete/);
+  assert.match(app, /renderColorSwatches/);
+  assert.match(app, /editor\.shareNoEmailAccount/);
 });
