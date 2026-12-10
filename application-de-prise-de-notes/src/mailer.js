@@ -23,6 +23,16 @@ export function smtpConfigured(env = process.env) {
   return Boolean(env.SMTP_HOST && (env.MAIL_FROM || env.SMTP_USER));
 }
 
+// Garde-fou : MAIL_CAPTURE_FILE écrit les liens de reset en clair
+// dans un fichier ; il est interdit en production (APP_BASE_URL en
+// https://, ou NODE_ENV=production). En développement et en tests
+// (http://localhost), la capture reste autorisée.
+export function mailCaptureAllowed(env = process.env) {
+  if (!env.MAIL_CAPTURE_FILE) return true;
+  if (env.NODE_ENV === 'production') return false;
+  return !String(env.APP_BASE_URL || '').startsWith('https://');
+}
+
 const RESET_EMAIL_STRINGS = {
   fr: {
     subject: 'Réinitialisez votre mot de passe Notave',
@@ -33,7 +43,7 @@ const RESET_EMAIL_STRINGS = {
     button: 'Réinitialiser mon mot de passe',
     expires: 'Ce lien expire dans 1 heure à partir de l’envoi de cet e-mail et ne peut être utilisé qu’une seule fois.',
     buttonFallback: 'Le bouton ne fonctionne pas ? Copiez ce lien dans votre navigateur :',
-    ignore: 'Si tu n’es pas à l’origine de cette demande, ignore cet e-mail : ton mot de passe actuel reste inchangé.',
+    ignore: 'Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail : votre mot de passe actuel reste inchangé.',
     signoff: 'À très vite,',
     footer: 'Notave — vos notes, sous le fedora. E-mail automatique, merci de ne pas y répondre.',
   },
@@ -314,6 +324,9 @@ function getTransporter(env) {
 async function deliver({ to, subject, text, html }, env) {
   const from = env.MAIL_FROM || env.SMTP_USER || 'notes@localhost';
   if (env.MAIL_CAPTURE_FILE) {
+    if (!mailCaptureAllowed(env)) {
+      throw new Error('MAIL_CAPTURE_FILE is forbidden in production');
+    }
     await appendFile(env.MAIL_CAPTURE_FILE, `${JSON.stringify({ to, from, subject, text, html })}\n`, 'utf8');
     return true;
   }

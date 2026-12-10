@@ -9,15 +9,22 @@ info:
 
     Authentification : session serveur, cookie `__Host-sid` en production
     (httpOnly, SameSite=Lax, Secure) et `sid` en développement local sans
-    HTTPS. Toutes les routes sauf `GET /api/health` exigent
-    une session ; les routes `/api/admin/*` exigent le rôle `admin`.
-    Les erreurs sont renvoyées en JSON : `{ "error": "<message>" }`,
-    dans la langue du compte (fr/en) quand elle est connue.
+    HTTPS. Routes publiques (sans session) : `POST /api/auth/register`,
+    `POST /api/auth/login`, `POST /api/auth/forgot-password`,
+    `POST /api/auth/reset-password`, `POST /api/auth/reset-password-token`
+    et `GET /api/auth/config` ; toutes les autres routes exigent une
+    session, et les routes `/api/admin/*` exigent en plus le rôle
+    `admin`. `POST /api/auth/logout` accepte aussi une absence de
+    session (il efface simplement le cookie). Les erreurs sont
+    renvoyées en JSON : `{ "error": "<message>" }`, dans la langue
+    du compte (fr/en) quand elle est connue.
 
     Protection CSRF : les requêtes POST, PATCH et DELETE exigent
     l'en-tête `X-CSRF-Token`, dont la valeur est celle du cookie
     `csrf` posé par le serveur (double-submit) ; une `Origin`
-    étrangère est rejetée. Sans jeton valide : 403.
+    étrangère est rejetée. Sans jeton valide : 403. Sans session
+    valide, toute route authentifiée renvoie 401 (ce code n'est
+    pas répété sur chaque opération ci-dessous).
     Limitations de débit (compteurs en mémoire, par instance) :
     inscription 10/h par IP, échecs d'authentification 20/15 min par
     IP+compte et 100/15 min par IP, reset par lien 20/15 min par IP,
@@ -147,8 +154,14 @@ paths:
                 properties:
                   user:
                     $ref: '#/components/schemas/PublicUser'
+        '400':
+          description: Nom d'utilisateur invalide.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
-          description: Identifiants invalides.
+          description: Identifiants invalides, ou mot de passe temporaire expiré.
           content:
             application/json:
               schema:
@@ -170,9 +183,8 @@ paths:
     post:
       tags: [Authentification]
       summary: Se déconnecter
+      description: Efface le cookie de session. Fonctionne aussi sans session (aucune erreur si déjà déconnecté).
       operationId: logout
-      security:
-        - session: []
       responses:
         '200':
           description: Session fermée.
@@ -270,7 +282,7 @@ paths:
                     type: boolean
                     example: true
         '400':
-          description: Jeton invalide, expiré ou déjà utilisé.
+          description: Jeton invalide, expiré ou déjà utilisé, ou nouveau mot de passe invalide.
           content:
             application/json:
               schema:
@@ -322,6 +334,12 @@ paths:
                     example: true
                   recoveryCode:
                     type: string
+        '400':
+          description: Données invalides (nom d'utilisateur ou mot de passe).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: Code invalide.
           content:
@@ -372,6 +390,12 @@ paths:
                   ok:
                     type: boolean
                     example: true
+        '400':
+          description: Nouveau mot de passe invalide.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: Mot de passe actuel incorrect.
           content:
@@ -410,6 +434,12 @@ paths:
                 properties:
                   user:
                     $ref: '#/components/schemas/PublicUser'
+        '400':
+          description: E-mail invalide.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: Mot de passe incorrect.
           content:
@@ -623,7 +653,7 @@ paths:
                     type: boolean
                     example: true
         '400':
-          description: Dernier administrateur : la suppression est refusée.
+          description: 'Dernier administrateur : la suppression est refusée.'
           content:
             application/json:
               schema:
@@ -667,6 +697,7 @@ paths:
         Notes propres et partagées avec moi (corbeille exclue).
         Paramètres de recherche : `q` (texte, insensible aux accents et à la casse),
         `tag` (étiquette, minuscules).
+        Liste plafonnée à 500 notes côté serveur (les plus récentes et épinglées d'abord).
       operationId: listNotes
       security:
         - session: []
@@ -755,6 +786,12 @@ paths:
             application/json:
               schema:
                 type: object
+        '400':
+          description: 'Format invalide (attendu : md ou json).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: Non connecté.
           content:
@@ -814,7 +851,7 @@ paths:
                   note:
                     $ref: '#/components/schemas/Note'
         '403':
-          description: Pas d'accès à cette note.
+          description: Épinglage par un non-propriétaire (seul le propriétaire peut épingler). Une note inaccessible renvoie 404, pas 403.
           content:
             application/json:
               schema:
@@ -1087,7 +1124,7 @@ paths:
           application/json:
             schema:
               type: object
-              description: Nom d’utilisateur ou adresse e-mail renseignée sur le compte du destinataire. Par e-mail, la réponse est neutre : même 201 { ok: true } que l’adresse corresponde ou non à un compte, sans objet user.
+              description: 'Nom d’utilisateur ou adresse e-mail renseignée sur le compte du destinataire. Par e-mail, la réponse est neutre : même 201 { ok: true } que l’adresse corresponde ou non à un compte, sans objet user.'
               properties:
                 username:
                   type: string
@@ -1098,7 +1135,7 @@ paths:
                   description: Adresse e-mail renseignée sur le compte du destinataire (prioritaire si fournie).
       responses:
         '201':
-          description: Note partagée. Par nom d’utilisateur, renvoie le destinataire ; par e-mail, renvoie { ok: true } sans révéler si l’adresse correspond à un compte.
+          description: 'Note partagée. Par nom d’utilisateur, renvoie le destinataire ; par e-mail, renvoie { ok: true } sans révéler si l’adresse correspond à un compte.'
           content:
             application/json:
               schema:
@@ -1115,6 +1152,12 @@ paths:
                         type: integer
                       username:
                         type: string
+        '400':
+          description: Destinataire invalide (ni nom ni e-mail valable, ou partage avec soi-même).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
           description: Pas le propriétaire.
           content:
@@ -1179,6 +1222,7 @@ paths:
     get:
       tags: [Admin]
       summary: Lister les utilisateurs
+      description: Liste plafonnée à 500 utilisateurs côté serveur.
       operationId: listAdminUsers
       security:
         - session: []
@@ -1211,7 +1255,12 @@ paths:
     patch:
       tags: [Admin]
       summary: Désactiver, réactiver ou changer le rôle d'un compte
-      description: Un admin ne peut pas se désactiver ni se rétrograder lui-même.
+      description: |
+        Les champs `disabled` et `role` peuvent être modifiés ensemble
+        dans le même PATCH : les deux sont alors appliqués. Un corps
+        vide (ni `disabled` ni `role`) est refusé (400). Une action
+        sur soi-même (se désactiver ou se rétrograder) renvoie 400,
+        pas 403.
       operationId: updateAdminUser
       security:
         - session: []
@@ -1231,16 +1280,28 @@ paths:
                   enum: [user, admin]
       responses:
         '200':
-          description: Compte mis à jour.
+          description: Compte mis à jour. La réponse ne contient que les champs modifiés (objet partiel).
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   user:
-                    $ref: '#/components/schemas/AdminUser'
+                    $ref: '#/components/schemas/AdminUserUpdate'
+        '400':
+          description: Corps vide, valeur invalide, ou action sur soi-même (se désactiver, se rétrograder).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
-          description: Action interdite (pas admin, ou sur soi-même).
+          description: Pas le rôle administrateur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Compte introuvable.
           content:
             application/json:
               schema:
@@ -1265,8 +1326,20 @@ paths:
                   ok:
                     type: boolean
                     example: true
+        '400':
+          description: Suppression de soi-même ou du dernier administrateur refusée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
-          description: Action interdite.
+          description: Pas le rôle administrateur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Compte introuvable.
           content:
             application/json:
               schema:
@@ -1276,14 +1349,20 @@ paths:
     post:
       tags: [Admin]
       summary: Mot de passe temporaire ou nouveau code de récupération
-      description: La valeur générée n'est affichée qu'une seule fois dans la réponse.
+      description: |
+        La valeur générée n'est affichée qu'une seule fois dans la réponse.
+        En mode mot de passe temporaire, le mot de passe expire après
+        48 heures et l'utilisateur doit le changer à sa première
+        connexion (la réponse indique `temporaryPasswordExpiresAt`).
+        Impossible de réinitialiser son propre mot de passe par ici
+        (400) ni celui d'un compte désactivé (400).
       operationId: adminResetUserPassword
       security:
         - session: []
       parameters:
         - $ref: '#/components/parameters/UserId'
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -1309,10 +1388,26 @@ paths:
                     enum: [temporary-password, recovery-code]
                   temporaryPassword:
                     type: string
+                  temporaryPasswordExpiresAt:
+                    type: string
+                    format: date-time
+                    description: Présent en mode temporary-password (expiration, 48 h).
                   recoveryCode:
                     type: string
+        '400':
+          description: Réinitialisation de soi-même ou d'un compte désactivé refusée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '403':
           description: Pas le rôle administrateur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Compte introuvable.
           content:
             application/json:
               schema:
@@ -1366,8 +1461,11 @@ components:
     session:
       type: apiKey
       in: cookie
-      name: sid
-      description: Cookie de session posé par POST /api/auth/login ou /api/auth/register.
+      name: __Host-sid
+      description: |
+        Cookie de session posé par POST /api/auth/login ou /api/auth/register.
+        Nom `__Host-sid` en production (HTTPS) ; `sid` en développement
+        local sans HTTPS.
   parameters:
     NoteId:
       name: id
@@ -1410,6 +1508,9 @@ components:
         color:
           type: string
           enum: [bordeaux, violet, bleu, vert, orange, turquoise, rose, dore, indigo, brun-cafe, lavande, dragee, nuage, menthe, peche]
+        mustChangePassword:
+          type: boolean
+          description: 'Vrai après un reset admin par mot de passe temporaire : le compte doit choisir un nouveau mot de passe (le front affiche une invitation, sans bloquer l’application).'
     Session:
       type: object
       properties:
@@ -1433,21 +1534,53 @@ components:
           nullable: true
           description: Libellé lisible (« navigateur sur système ») déduit du User-Agent, dans la langue du compte ; null sans User-Agent. L'adresse IP n'est jamais stockée.
     AdminUser:
-      allOf:
-        - $ref: '#/components/schemas/PublicUser'
-        - type: object
-          properties:
-            disabled:
-              type: boolean
-            noteCount:
-              type: integer
-            sharesGiven:
-              type: integer
-            sharesReceived:
-              type: integer
-            createdAt:
-              type: string
-              format: date-time
+      type: object
+      description: |
+        Vue administrateur d'un compte : champs réels renvoyés par
+        GET /api/admin/users (ni `language`, ni `color`).
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        role:
+          type: string
+          enum: [user, admin]
+        disabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        notesCount:
+          type: integer
+          description: Nombre de notes actives (corbeille exclue) du compte.
+        sharesReceived:
+          type: integer
+          description: Nombre de notes partagées avec ce compte.
+        sharesGiven:
+          type: integer
+          description: Nombre de notes de ce compte partagées avec d'autres.
+    AdminUserUpdate:
+      type: object
+      description: |
+        Réponse partielle de PATCH /api/admin/users/{id} : seuls les
+        champs effectivement modifiés sont renvoyés.
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        disabled:
+          type: boolean
+          description: Présent si `disabled` a été modifié.
+        role:
+          type: string
+          enum: [user, admin]
+          description: Présent si `role` a été modifié.
     Note:
       type: object
       properties:
@@ -1455,22 +1588,35 @@ components:
           type: integer
         title:
           type: string
-        content:
+        body:
           type: string
+          description: Contenu Markdown brut de la note.
         pinned:
           type: boolean
         tags:
           type: array
           items:
             type: string
-        owner:
+        ownerId:
+          type: integer
+          description: Identifiant du propriétaire.
+        ownerUsername:
           type: string
           description: Nom d'utilisateur du propriétaire.
+        relation:
+          type: string
+          enum: [owner, shared]
+          description: Relation du compte connecté à la note.
         sharedWith:
           type: array
           items:
-            type: string
-          description: Noms d'utilisateur des destinataires du partage.
+            type: object
+            properties:
+              id:
+                type: integer
+              username:
+                type: string
+          description: Destinataires du partage (objets id + username).
         createdAt:
           type: string
           format: date-time
@@ -1486,9 +1632,10 @@ components:
       properties:
         title:
           type: string
-          maxLength: 120
-        content:
+          maxLength: 200
+        body:
           type: string
+          maxLength: 50000
         pinned:
           type: boolean
         tags:
@@ -1502,10 +1649,19 @@ components:
       properties:
         id:
           type: integer
+        noteId:
+          type: integer
+        editorUsername:
+          type: string
+          description: Nom d'utilisateur de l'auteur de cette version.
         title:
           type: string
-        content:
+        body:
           type: string
+        tags:
+          type: array
+          items:
+            type: string
         createdAt:
           type: string
           format: date-time

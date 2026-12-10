@@ -84,4 +84,11 @@ export function generateTemporaryPassword() {
   return randomBytes(12).toString('base64url');
 }
 
+// Hash scrypt factice, utilisé pour vérifier un secret quand le
+// compte n’existe pas (ou n’a pas de code) : la comparaison prend
+// alors le même temps que pour un vrai compte, sans révéler son
+// existence par le temps de réponse (oracle de timing). Ce hash
+// ne correspond à aucun secret connu.
+export const DUMMY_SECRET_HASH = 'scrypt$16384$8$1$nRsmynDsH9n8Qeod0EWztg==$In13rNSetC4FVrV9QRjhferixcbuZOORRXgNbKQ+luvk1oK8fLkRdCLN58kgCzJw/FxAwhLL7Jp59566SRccLA==';
+
 export const tokenHash = (token) => createHash('sha256').update(token).digest('hex');

@@ -3,7 +3,7 @@
     "nodemailer": "^10.6.4",
     "pg": "^8.23.1"
   },
-  "description": "Notave, application de notes autonome en Node.js et PostgreSQL, interface Liquid Glass.",
+  "description": "Notave, application de notes autonome en Node.js et PostgreSQL, interface Material 3.",
   "engines": {
     "node": ">=20"
   },

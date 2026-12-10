@@ -113,7 +113,7 @@ test('e-mail de reset : objet, préheader, bouton, lien et expiration', () => {
   assert.ok(mail.text.includes(url));
   assert.match(mail.text, /expire dans 1 heure/);
   assert.match(mail.text, /une seule fois/);
-  assert.match(mail.text, /Si tu n’es pas à l’origine de cette demande, ignore cet e-mail/);
+  assert.match(mail.text, /Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail/);
   assert.match(mail.text, /Octave\n/);
   // Version HTML : préheader caché, bouton principal, lien en clair en repli
   assert.ok(mail.html.includes(mail.preheader));
@@ -123,7 +123,7 @@ test('e-mail de reset : objet, préheader, bouton, lien et expiration', () => {
   assert.ok(mail.html.split(url).length >= 3); // bouton + lien en clair (+ repli Outlook)
   assert.match(mail.html, /1 heure/);
   assert.match(mail.html, /une seule fois/);
-  assert.match(mail.html, /Si tu n’es pas à l’origine de cette demande, ignore cet e-mail/);
+  assert.match(mail.html, /Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail/);
   assert.match(mail.html, /<strong>Octave<\/strong>/);
   assert.match(mail.html, /prefers-color-scheme: dark/);
   assert.doesNotMatch(mail.html, /<img|<link|@import|url\(https?:/i);
@@ -289,6 +289,55 @@ test('markdown : extrait en texte brut sans syntaxe', () => {
   assert.equal(plainTextExcerpt(''), '');
 });
 
+test('markdown : liens avec parenthèses équilibrées (Wikipédia)', () => {
+  const html = renderMarkdown('[Paris](https://fr.wikipedia.org/wiki/Paris_(homonymie)) et [simple](https://exemple.fr/a_(b)_c)');
+  assert.match(html, /<a href="https:\/\/fr\.wikipedia\.org\/wiki\/Paris_\(homonymie\)"[^>]*>Paris<\/a>/);
+  assert.match(html, /<a href="https:\/\/exemple\.fr\/a_\(b\)_c"[^>]*>simple<\/a>/);
+  // Parenthèses non équilibrées : le texte reste tel quel, sans lien cassé.
+  assert.doesNotMatch(renderMarkdown('[cassé](https://exemple.fr/a_(b)'), /<a /);
+  assert.equal(
+    plainTextExcerpt('[Paris](https://fr.wikipedia.org/wiki/Paris_(homonymie))'),
+    'Paris',
+  );
+});
+
+test('markdown : séquence NUL+chiffres+NUL littérale affichée, code inline intact', () => {
+  const html = renderMarkdown('marqueur \u00003\u0000 et `code`');
+  assert.doesNotMatch(html, /undefined/);
+  assert.match(html, /marqueur \u00003\u0000 et <code>code<\/code>/);
+});
+
+import { mailCaptureAllowed } from '../src/mailer.js';
+import { parseCookies } from '../src/http.js';
+
+test('mailer : MAIL_CAPTURE_FILE refusé en production', () => {
+  assert.equal(mailCaptureAllowed({ MAIL_CAPTURE_FILE: '/tmp/x', NODE_ENV: 'production' }), false);
+  assert.equal(mailCaptureAllowed({ MAIL_CAPTURE_FILE: '/tmp/x', APP_BASE_URL: 'https://notave.alwaysdata.net' }), false);
+  assert.equal(mailCaptureAllowed({ MAIL_CAPTURE_FILE: '/tmp/x', APP_BASE_URL: 'http://localhost:3000' }), true);
+  assert.equal(mailCaptureAllowed({}), true);
+});
+
+test('http : parseCookies tolère un cookie mal formé', () => {
+  assert.deepEqual(parseCookies({ headers: { cookie: 'a=%E0%A4%A; b=ok' } }), { a: '%E0%A4%A', b: 'ok' });
+  assert.deepEqual(parseCookies({ headers: {} }), {});
+});
+
+test('config : SESSION_DAYS borné à [1, 365], défaut 30', async () => {
+  const load = async (value) => {
+    if (value === undefined) delete process.env.SESSION_DAYS;
+    else process.env.SESSION_DAYS = value;
+    return (await import(`../src/config.js?session-days=${value ?? 'unset'}-${Math.random()}`)).sessionDays;
+  };
+  try {
+    assert.equal(await load('9999'), 30);
+    assert.equal(await load('0'), 30);
+    assert.equal(await load('-5'), 30);
+    assert.equal(await load('abc'), 30);
+    assert.equal(await load('45'), 45);
+    assert.equal(await load(undefined), 30);
+  } finally { delete process.env.SESSION_DAYS; }
+});
+
 import { normalizeLanguage, serverT, acceptLanguage, userLanguage, localeFor } from '../src/i18n.js';
 import { STRINGS as FRONT_STRINGS, t as frontT, setLanguage as setFrontLanguage, normalizeLanguage as frontNormalize } from '../public/i18n.js';
 import { readFileSync } from 'node:fs';
@@ -327,6 +376,7 @@ test('i18n serveur : chaque clé a une traduction fr et en différente', () => {
     'error.onlyOwnerHistory', 'error.onlyOwnerShare', 'error.onlyOwnerUnshare', 'error.alreadyOwner', 'error.userNotFound',
     'error.ownerCannotLeave', 'error.exportFormatInvalid', 'error.disabledBooleanRequired',
     'error.cannotDisableSelf', 'error.cannotDeleteSelf', 'error.cannotDeleteLastAdmin', 'error.languageInvalid',
+    'error.cannotResetSelf', 'error.userDisabled', 'error.adminUpdateEmpty', 'error.passwordExpired',
     'error.roleInvalid', 'error.cannotDemoteSelf', 'error.noEmailForReset',
     'error.smtpNotConfigured', 'error.sessionCurrent', 'error.sessionNotFound',
     'session.device', 'session.browserUnknown', 'session.osUnknown',
@@ -396,7 +446,7 @@ test('i18n front : parité des clés fr/en, aucune clé manquante', () => {
   // Orange, Turquoise, Indigo), le mot « code » et le schéma d’URL
   // « https:// ».
   const identicalAllowed = new Set([
-    'app.admin', 'auth.recoveryPlaceholder', 'admin.title', 'admin.heading',
+    'auth.recoveryPlaceholder', 'admin.title', 'admin.heading',
     'admin.notesLabel',
     'color.violet', 'color.orange', 'color.turquoise', 'color.indigo',
     'color.pastel', 'nav.notes', 'nav.admin', 'settings.sessions',
@@ -411,7 +461,7 @@ test('i18n front : parité des clés fr/en, aucune clé manquante', () => {
 test('i18n front : t() en anglais, sans chaîne française', () => {
   setFrontLanguage('en');
   assert.equal(frontT('auth.loginTitle'), 'Sign in');
-  assert.equal(frontT('notes.trash'), 'Trash');
+  assert.equal(frontT('nav.trash'), 'Trash');
   assert.equal(frontT('editor.confirmTrash'), 'Move this note to the trash? You can restore it for 30 days.');
   assert.equal(frontT('notes.sharedBy', { username: 'bob' }), 'Shared by bob');
   assert.equal(frontNormalize('EN'), 'en');
@@ -542,8 +592,8 @@ test('i18n : aucune chaîne française codée en dur hors dictionnaires', () => 
     'Retour à la connexion', 'Pas encore de compte', 'Déjà un compte',
     'Utiliser mon code', 'Entrez votre', 'Choisissez un nouveau',
     'réinitialisation', 'valable 30 minutes', 'une seule fois', 'À très vite',
-    'ne pas y répondre', 'Le bouton ne fonctionne pas', 'Si tu n’es pas',
-    'ton mot de passe actuel', 'Ce lien expire', 'Clique sur le bouton',
+    'ne pas y répondre', 'Le bouton ne fonctionne pas', 'Si vous n’êtes pas',
+    'votre mot de passe actuel', 'Ce lien expire', 'Clique sur le bouton',
     'Tu as demandé', 'Trop de tentatives', 'Réessayez', 'quelques minutes', 'invalide ou expiré',
     'Demandez-en un nouveau', 'utilisez votre code', 'Seul le propriétaire',
     'Vous êtes déjà propriétaire', 'ne peut pas quitter', 'Format d’export',
@@ -552,7 +602,7 @@ test('i18n : aucune chaîne française codée en dur hors dictionnaires', () => 
     'est déjà pris', 'requis', 'incorrect', 'Contactez un administrateur',
     'Ce compte est désactivé', 'Réinitialise ton', 'Choisis',
     'expire dans 30 minutes', 'ne peut être utilisé',
-    'Si tu n’es pas à l’origine', 'ignore cet e-mail', 'reste inchangé',
+    'Si vous n’êtes pas à l’origine', 'ignorez cet e-mail', 'reste inchangé',
     'E-mail automatique', 'merci de ne pas y répondre',
     'en ouvrant ce lien', 'Copie ce lien', 'dans ton navigateur',
     'Rôle', 'État',

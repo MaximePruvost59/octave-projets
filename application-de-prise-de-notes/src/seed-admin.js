@@ -22,7 +22,9 @@ export async function seedAdmin({ username, password } = {}) {
            role = 'admin',
            disabled_at = NULL,
            recovery_code_hash = NULL,
-           password_changed_at = now()
+           password_changed_at = now(),
+           password_expires_at = NULL,
+           must_change_password = FALSE
      RETURNING id, username, (xmax = 0) AS created`,
     [cleanName, cleanName.toLowerCase(), passwordHash, recoveryHash],
   );
@@ -53,9 +55,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.log(result.created
         ? `Admin account "${result.username}" created.`
         : `Admin account "${result.username}" updated (password reset, sessions invalidated).`);
-      if (result.recoveryCode) {
-        console.log(`Admin recovery code (shown only once): ${result.recoveryCode}`);
-      }
+      // Le code de récupération n’est jamais journalisé : il est
+      // régénérable depuis le panneau admin une fois connecté.
       await pool.end();
     } catch (error) {
       console.error(error.message || error);

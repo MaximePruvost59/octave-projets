@@ -25,7 +25,18 @@ export const appBaseUrl = (process.env.APP_BASE_URL || `http://localhost:${port}
 // le cookie reste non Secure pour que le développement fonctionne.
 export const cookieSecure = process.env.COOKIE_SECURE === 'true' || appBaseUrl.startsWith('https://');
 
-export const sessionDays = Number(process.env.SESSION_DAYS || 30);
+export const sessionDays = (() => {
+  // SESSION_DAYS doit rester une durée sensée : une valeur absente,
+  // non numérique, négative ou énorme retombe sur 30 jours.
+  const parsed = Number(process.env.SESSION_DAYS || 30);
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > 365) return 30;
+  return Math.floor(parsed);
+})();
+
+// Durée de validité d’un mot de passe temporaire généré par un
+// administrateur : passé ce délai, la connexion avec ce mot de
+// passe est refusée (il faut en demander un nouveau).
+export const temporaryPasswordHours = 48;
 
 // Durée de vie d’un lien de réinitialisation par e-mail : 1 heure,
 // comme indiqué dans l’e-mail (gabarit Material 3 validé).

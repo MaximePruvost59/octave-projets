@@ -9,17 +9,17 @@
  * seule fois puis stocké haché.
  */
 import { randomBytes } from 'node:crypto';
-import { query } from '../db.js';
+import { pool, query } from '../db.js';
 import {
   HttpError, cleanEmail, cleanPassword, cleanUsername, generateRecoveryCode,
-  hashSecret, normalizeRecoveryCode, tokenHash, verifySecret,
+  hashSecret, normalizeRecoveryCode, tokenHash, verifySecret, DUMMY_SECRET_HASH,
 } from '../auth.js';
 import { sendPasswordResetEmail, smtpConfigured } from '../mailer.js';
 import { readJson, sendJson, sessionToken, sessionCookie, appendSetCookie } from '../http.js';
 import { checkAuthRate, recordAuthFailure, clearAuthFailures, forgotAllowed, checkRegisterRate, checkResetTokenRate } from '../rate-limit.js';
 import { createSession, requireUser, publicUser } from '../sessions.js';
 import { describeUserAgent } from '../user-agent.js';
-import { appBaseUrl, resetTokenMinutes } from '../config.js';
+import { appBaseUrl, resetTokenMinutes, temporaryPasswordHours } from '../config.js';
 import { acceptLanguage, normalizeLanguage, serverT, userLanguage } from '../i18n.js';
 import { normalizeColor } from '../colors.js';
 
@@ -35,7 +35,7 @@ export async function handleAuth(req, res, pathname) {
     try {
       const { rows } = await query(
         `INSERT INTO users(username, username_normalized, password_hash, recovery_code_hash, email, email_normalized, language)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, username, role, email, language, color`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, username, role, email, language, color, must_change_password`,
         [username, username.toLowerCase(), await hashSecret(password),
          await hashSecret(normalizeRecoveryCode(recoveryCode)),
          email, email ? email.toLowerCase() : null, lang],
@@ -59,11 +59,20 @@ export async function handleAuth(req, res, pathname) {
     const rateKey = checkAuthRate(req, username);
     const { rows } = await query('SELECT * FROM users WHERE username_normalized = $1', [username.toLowerCase()]);
     const lang = userLanguage(rows[0]);
-    if (!rows[0] || !(await verifySecret(password, rows[0].password_hash))) {
+    // Vérification systématique, même sans compte : comparer avec
+    // un hash factice prend le même temps qu’avec un vrai hash, ce
+    // qui ne révèle pas l’existence du compte (oracle de timing).
+    const ok = await verifySecret(password, rows[0]?.password_hash || DUMMY_SECRET_HASH);
+    if (!rows[0] || !ok) {
       recordAuthFailure(rateKey);
       throw new HttpError(401, serverT(lang, 'error.invalidCredentials'));
     }
     if (rows[0].disabled_at) throw new HttpError(403, serverT(lang, 'error.accountDisabled'));
+    // Mot de passe temporaire expiré (48 h, posé par un admin) :
+    // la connexion est refusée, il faut en demander un nouveau.
+    if (rows[0].password_expires_at && new Date(rows[0].password_expires_at) <= new Date()) {
+      throw new HttpError(401, serverT(lang, 'error.passwordExpired'));
+    }
     clearAuthFailures(rateKey);
     await createSession(req, res, rows[0].id);
     return sendJson(res, 200, { user: publicUser(rows[0]) });
@@ -75,26 +84,51 @@ export async function handleAuth(req, res, pathname) {
     const newPassword = cleanPassword(input.newPassword, acceptLanguage(req));
     const code = normalizeRecoveryCode(input.recoveryCode);
     const rateKey = checkAuthRate(req, username);
-    const { rows } = await query('SELECT * FROM users WHERE username_normalized = $1', [username.toLowerCase()]);
-    const user = rows[0];
-    const lang = userLanguage(user);
-    if (!user || !user.recovery_code_hash || !code
-        || !(await verifySecret(code, user.recovery_code_hash))) {
-      recordAuthFailure(rateKey);
-      throw new HttpError(401, serverT(lang, 'error.recoveryInvalid'));
-    }
-    if (user.disabled_at) throw new HttpError(403, serverT(lang, 'error.accountDisabled'));
-    // Rotation du code après usage + invalidation de toutes les sessions.
-    const recoveryCode = generateRecoveryCode();
-    await query(
-      `UPDATE users SET password_hash = $1, recovery_code_hash = $2, password_changed_at = now()
-       WHERE id = $3`,
-      [await hashSecret(newPassword), await hashSecret(normalizeRecoveryCode(recoveryCode)), user.id],
-    );
-    await query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
-    await query('DELETE FROM password_reset_tokens WHERE user_id = $1', [user.id]);
-    clearAuthFailures(rateKey);
-    return sendJson(res, 200, { ok: true, recoveryCode });
+    const newHash = await hashSecret(newPassword);
+    // Transaction + verrou de ligne : deux requêtes concurrentes
+    // avec le même code ne peuvent pas passer le contrôle toutes
+    // les deux — la seconde relit le code déjà tourné et échoue.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        'SELECT * FROM users WHERE username_normalized = $1 FOR UPDATE',
+        [username.toLowerCase()],
+      );
+      const user = rows[0];
+      const lang = userLanguage(user);
+      // Vérification systématique contre le hash réel ou un hash
+      // factice (même temps de réponse, compte existant ou non).
+      const ok = await verifySecret(code || '', user?.recovery_code_hash || DUMMY_SECRET_HASH);
+      if (!user || !user.recovery_code_hash || !ok) {
+        recordAuthFailure(rateKey);
+        await client.query('ROLLBACK');
+        throw new HttpError(401, serverT(lang, 'error.recoveryInvalid'));
+      }
+      if (user.disabled_at) {
+        await client.query('ROLLBACK');
+        throw new HttpError(403, serverT(lang, 'error.accountDisabled'));
+      }
+      // Rotation du code après usage + invalidation de toutes les
+      // sessions. Le changement de mot de passe lève aussi
+      // l’obligation de changement et l’expiration éventuelle
+      // d’un mot de passe temporaire.
+      const recoveryCode = generateRecoveryCode();
+      await client.query(
+        `UPDATE users SET password_hash = $1, recovery_code_hash = $2, password_changed_at = now(),
+           password_expires_at = NULL, must_change_password = FALSE
+         WHERE id = $3`,
+        [newHash, await hashSecret(normalizeRecoveryCode(recoveryCode)), user.id],
+      );
+      await client.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+      await client.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [user.id]);
+      await client.query('COMMIT');
+      clearAuthFailures(rateKey);
+      return sendJson(res, 200, { ok: true, recoveryCode });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
   }
 
   if (req.method === 'GET' && pathname === '/api/auth/config') {
@@ -119,6 +153,13 @@ export async function handleAuth(req, res, pathname) {
     );
     const user = rows[0];
     const lang = userLanguage(user);
+    if (!user) {
+      // Délai comparable à une vérification de secret : un compte
+      // inexistant ne doit pas répondre plus vite qu’un compte
+      // existant (oracle de timing). L’envoi SMTP éventuel reste
+      // plus lent, la parade est donc partielle, assumée.
+      await verifySecret('dummy', DUMMY_SECRET_HASH);
+    }
     if (user && smtpConfigured()) {
       const token = randomBytes(32).toString('base64url');
       // Un seul jeton valide à la fois : les précédents sont invalidés.
@@ -146,28 +187,49 @@ export async function handleAuth(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/auth/reset-password-token') {
     const input = await readJson(req);
     checkResetTokenRate(req);
-    const newPassword = cleanPassword(input.newPassword);
+    // Langue du visiteur : le message d’erreur de mot de passe
+    // doit respecter Accept-Language, comme celui du jeton invalide.
+    const newPassword = cleanPassword(input.newPassword, acceptLanguage(req));
     const token = typeof input.token === 'string' ? input.token : '';
     const invalid = () => new HttpError(400, serverT(acceptLanguage(req), 'error.resetTokenInvalid'));
     if (!token) throw invalid();
-    const { rows } = await query(
-      `SELECT t.id AS token_id, t.used_at, t.expires_at, u.id AS user_id, u.disabled_at
-       FROM password_reset_tokens t JOIN users u ON u.id = t.user_id
-       WHERE t.token_hash = $1`,
-      [tokenHash(token)],
-    );
-    const row = rows[0];
-    if (!row || row.used_at || new Date(row.expires_at) <= new Date()) throw invalid();
-    if (row.disabled_at) throw new HttpError(403, serverT(acceptLanguage(req), 'error.accountDisabled'));
-    await query(
-      'UPDATE users SET password_hash = $1, recovery_code_hash = NULL, password_changed_at = now() WHERE id = $2',
-      [await hashSecret(newPassword), row.user_id],
-    );
-    // Usage unique + invalidation des autres jetons et de toutes les sessions.
-    await query('UPDATE password_reset_tokens SET used_at = now() WHERE id = $1', [row.token_id]);
-    await query('DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL', [row.user_id]);
-    await query('DELETE FROM sessions WHERE user_id = $1', [row.user_id]);
-    return sendJson(res, 200, { ok: true });
+    const newHash = await hashSecret(newPassword);
+    // Transaction + verrou de ligne sur le jeton : deux requêtes
+    // concurrentes avec le même jeton ne peuvent pas passer le
+    // contrôle toutes les deux — la seconde voit used_at renseigné.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `SELECT t.id AS token_id, t.used_at, t.expires_at, u.id AS user_id, u.disabled_at
+         FROM password_reset_tokens t JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = $1 FOR UPDATE OF t`,
+        [tokenHash(token)],
+      );
+      const row = rows[0];
+      if (!row || row.used_at || new Date(row.expires_at) <= new Date()) {
+        await client.query('ROLLBACK');
+        throw invalid();
+      }
+      if (row.disabled_at) {
+        await client.query('ROLLBACK');
+        throw new HttpError(403, serverT(acceptLanguage(req), 'error.accountDisabled'));
+      }
+      await client.query(
+        `UPDATE users SET password_hash = $1, recovery_code_hash = NULL, password_changed_at = now(),
+           password_expires_at = NULL, must_change_password = FALSE WHERE id = $2`,
+        [newHash, row.user_id],
+      );
+      // Usage unique + invalidation des autres jetons et de toutes les sessions.
+      await client.query('UPDATE password_reset_tokens SET used_at = now() WHERE id = $1', [row.token_id]);
+      await client.query('DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL', [row.user_id]);
+      await client.query('DELETE FROM sessions WHERE user_id = $1', [row.user_id]);
+      await client.query('COMMIT');
+      return sendJson(res, 200, { ok: true });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
   }
 
   if (req.method === 'POST' && pathname === '/api/auth/logout') {
@@ -249,7 +311,8 @@ export async function handleAuth(req, res, pathname) {
       throw new HttpError(401, serverT(userLanguage(user), 'error.currentPasswordWrong'));
     }
     await query(
-      'UPDATE users SET password_hash = $1, recovery_code_hash = NULL, password_changed_at = now() WHERE id = $2',
+      `UPDATE users SET password_hash = $1, recovery_code_hash = NULL, password_changed_at = now(),
+         password_expires_at = NULL, must_change_password = FALSE WHERE id = $2`,
       [await hashSecret(newPassword), user.id],
     );
     // Les autres sessions sont invalidées, la session courante reste ouverte.
@@ -269,7 +332,7 @@ export async function handleAuth(req, res, pathname) {
     try {
       const updated = await query(
         `UPDATE users SET email = $1, email_normalized = $2 WHERE id = $3
-         RETURNING id, username, role, email, language, color`,
+         RETURNING id, username, role, email, language, color, must_change_password`,
         [email, email ? email.toLowerCase() : null, user.id],
       );
       return sendJson(res, 200, { user: publicUser(updated.rows[0]) });
@@ -297,7 +360,7 @@ export async function handleAuth(req, res, pathname) {
     if (!lang) throw new HttpError(400, serverT(userLanguage(user), 'error.languageInvalid'));
     const { rows } = await query(
       `UPDATE users SET language = $1 WHERE id = $2
-       RETURNING id, username, role, email, language, color`,
+       RETURNING id, username, role, email, language, color, must_change_password`,
       [lang, user.id],
     );
     return sendJson(res, 200, { user: publicUser(rows[0]) });
@@ -309,7 +372,7 @@ export async function handleAuth(req, res, pathname) {
     if (!color) throw new HttpError(400, serverT(userLanguage(user), 'error.colorInvalid'));
     const { rows } = await query(
       `UPDATE users SET color = $1 WHERE id = $2
-       RETURNING id, username, role, email, language, color`,
+       RETURNING id, username, role, email, language, color, must_change_password`,
       [color, user.id],
     );
     return sendJson(res, 200, { user: publicUser(rows[0]) });

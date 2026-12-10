@@ -81,9 +81,23 @@ function show(id) {
   }
 }
 
-function showSecret(title, value) {
+// Dialogue du secret généré (code de récupération ou mot de
+// passe temporaire) : le mot de passe temporaire indique sa date
+// d’expiration, transmise par le serveur (48 h par défaut).
+function formatExpiry(iso) {
+  return new Date(iso).toLocaleString(localeFor(getLanguage()));
+}
+function showSecret(title, value, expiresAt) {
   $('secretTitle').textContent = title;
   $('secretValue').textContent = value;
+  const expiresEl = $('secretExpires');
+  if (expiresAt) {
+    expiresEl.textContent = t('admin.secretExpires', { date: formatExpiry(expiresAt) });
+    expiresEl.classList.remove('hidden');
+  } else {
+    expiresEl.textContent = '';
+    expiresEl.classList.add('hidden');
+  }
   $('copySecretBtn').onclick = () => navigator.clipboard?.writeText(value);
   $('secretDialog').showModal();
 }
@@ -256,7 +270,7 @@ function renderUsers() {
         const data = await api(`/api/admin/users/${user.id}/reset-password`, {
           method: 'POST', body: JSON.stringify({ mode: 'temporary-password' }),
         });
-        showSecret(t('admin.secretTitleTemp', { username: user.username }), data.temporaryPassword);
+        showSecret(t('admin.secretTitleTemp', { username: user.username }), data.temporaryPassword, data.temporaryPasswordExpiresAt);
       })),
       // Icône enveloppe conservée pour le renvoi d’e-mail de
       // réinitialisation (comme dans le prototype).

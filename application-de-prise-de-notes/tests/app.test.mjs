@@ -578,6 +578,32 @@ test('reset par jeton e-mail : sessions invalidées, usage unique', async () => 
   assert.equal(forged.status, 400);
 });
 
+test('reset par jeton e-mail : deux usages simultanés, un seul passe', async () => {
+  const name = `race_${suffix}z`;
+  const email = `race_${suffix}@exemple.fr`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password, email } });
+  assert.equal(reg.status, 201);
+  await request('/api/auth/forgot-password', { method: 'POST', body: { identifier: email } });
+  const mails = await capturedMails();
+  const token = tokenFromMail(mails[mails.length - 1]);
+  const [first, second] = await Promise.all([
+    request('/api/auth/reset-password-token', { method: 'POST', body: { token, newPassword: 'mot-de-passe-race-1' } }),
+    request('/api/auth/reset-password-token', { method: 'POST', body: { token, newPassword: 'mot-de-passe-race-2' } }),
+  ]);
+  assert.deepEqual([first.status, second.status].sort(), [200, 400]);
+});
+
+test('reset par jeton e-mail : message d’erreur dans la langue demandée', async () => {
+  const res = await request('/api/auth/reset-password-token', {
+    method: 'POST',
+    body: { token: 'jeton-invente', newPassword: 'mot-de-passe-xyz' },
+    headers: { 'Accept-Language': 'en' },
+  });
+  assert.equal(res.status, 400);
+  assert.match(res.data.error, /Reset link is invalid or expired/);
+  assert.doesNotMatch(res.data.error, /Lien de réinitialisation/);
+});
+
 test('code de récupération : invalidé après reset par jeton e-mail', async () => {
   const name = `rectoken_${suffix}z`;
   const email = `rectoken_${suffix}@exemple.fr`;
@@ -729,11 +755,53 @@ test('admin : mot de passe temporaire', async () => {
   });
   assert.equal(res.status, 200);
   assert.ok(res.data.temporaryPassword.length >= 12);
+  assert.ok(res.data.temporaryPasswordExpiresAt);
   const login = await request('/api/auth/login', {
     method: 'POST', body: { username: bob, password: res.data.temporaryPassword },
   });
   assert.equal(login.status, 200);
   bobCookie = login.cookie;
+});
+
+test('admin : mot de passe temporaire expire après 48 h et impose un changement', async () => {
+  const name = `tempexp_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const userId = reg.data.user.id;
+  const res = await request(`/api/admin/users/${userId}/reset-password`, {
+    method: 'POST', cookie: adminCookie, body: { mode: 'temporary-password' },
+  });
+  assert.equal(res.status, 200);
+  // Expiration annoncée : environ 48 h dans le futur.
+  const expiresInMs = new Date(res.data.temporaryPasswordExpiresAt) - Date.now();
+  assert.ok(expiresInMs > 47 * 3600_000 && expiresInMs <= 48 * 3600_000, `expiresInMs=${expiresInMs}`);
+  // Le compte signale qu’il doit changer de mot de passe.
+  const login = await request('/api/auth/login', { method: 'POST', body: { username: name, password: res.data.temporaryPassword } });
+  assert.equal(login.status, 200);
+  assert.equal(login.data.user.mustChangePassword, true);
+  const me = await request('/api/me', { cookie: login.cookie });
+  assert.equal(me.data.user.mustChangePassword, true);
+  // Mot de passe expiré : connexion refusée.
+  await pool.query("UPDATE users SET password_expires_at = now() - interval '1 minute' WHERE id = $1", [userId]);
+  const expired = await request('/api/auth/login', { method: 'POST', body: { username: name, password: res.data.temporaryPassword } });
+  assert.equal(expired.status, 401);
+  assert.match(expired.data.error, /expiré/);
+  // Un nouveau mot de passe temporaire fonctionne et lève l’expiration.
+  const res2 = await request(`/api/admin/users/${userId}/reset-password`, {
+    method: 'POST', cookie: adminCookie, body: { mode: 'temporary-password' },
+  });
+  assert.equal(res2.status, 200);
+  const login2 = await request('/api/auth/login', { method: 'POST', body: { username: name, password: res2.data.temporaryPassword } });
+  assert.equal(login2.status, 200);
+  assert.equal(login2.data.user.mustChangePassword, true);
+  // Changer le mot de passe lève l’obligation de changement.
+  const changed = await request('/api/auth/change-password', {
+    method: 'POST', cookie: login2.cookie,
+    body: { currentPassword: res2.data.temporaryPassword, newPassword: 'mot-de-passe-final-tempexp' },
+  });
+  assert.equal(changed.status, 200);
+  const me2 = await request('/api/me', { cookie: login2.cookie });
+  assert.equal(me2.data.user.mustChangePassword, false);
 });
 
 test('admin : reset invalide le code de récupération et les jetons de reset', async () => {
@@ -774,6 +842,54 @@ test('admin : ne peut ni se désactiver ni se supprimer', async () => {
     method: 'PATCH', cookie: adminCookie, body: { disabled: true },
   })).status, 400);
   assert.equal((await request(`/api/admin/users/${id}`, { method: 'DELETE', cookie: adminCookie })).status, 400);
+});
+
+test('admin : PATCH applique disabled et role ensemble, corps vide et cible inconnue refusés', async () => {
+  const name = `patchboth_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const userId = reg.data.user.id;
+  const both = await request(`/api/admin/users/${userId}`, {
+    method: 'PATCH', cookie: adminCookie, body: { disabled: true, role: 'admin' },
+  });
+  assert.equal(both.status, 200);
+  assert.equal(both.data.user.disabled, true);
+  assert.equal(both.data.user.role, 'admin');
+  const back = await request(`/api/admin/users/${userId}`, {
+    method: 'PATCH', cookie: adminCookie, body: { disabled: false, role: 'user' },
+  });
+  assert.equal(back.status, 200);
+  assert.equal(back.data.user.disabled, false);
+  assert.equal(back.data.user.role, 'user');
+  assert.equal((await request(`/api/admin/users/${userId}`, {
+    method: 'PATCH', cookie: adminCookie, body: {},
+  })).status, 400);
+  assert.equal((await request(`/api/admin/users/${userId}`, {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'superuser' },
+  })).status, 400);
+  assert.equal((await request('/api/admin/users/999999999', {
+    method: 'PATCH', cookie: adminCookie, body: { disabled: true },
+  })).status, 404);
+});
+
+test('admin : reset refusé sur soi-même et sur un compte désactivé', async () => {
+  const me = await request('/api/me', { cookie: adminCookie });
+  assert.equal((await request(`/api/admin/users/${me.data.user.id}/reset-password`, {
+    method: 'POST', cookie: adminCookie, body: { mode: 'temporary-password' },
+  })).status, 400);
+  const name = `resetoff_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const userId = reg.data.user.id;
+  assert.equal((await request(`/api/admin/users/${userId}`, {
+    method: 'PATCH', cookie: adminCookie, body: { disabled: true },
+  })).status, 200);
+  assert.equal((await request(`/api/admin/users/${userId}/reset-password`, {
+    method: 'POST', cookie: adminCookie, body: { mode: 'temporary-password' },
+  })).status, 400);
+  assert.equal((await request(`/api/admin/users/${userId}`, {
+    method: 'PATCH', cookie: adminCookie, body: { disabled: false },
+  })).status, 200);
 });
 
 test('suppression de compte : le dernier admin ne peut pas se supprimer', async () => {

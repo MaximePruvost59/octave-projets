@@ -347,6 +347,9 @@ function showApp(user) {
   $('logoutBtn').classList.remove('hidden');
   $('railAdmin').classList.toggle('hidden', user.role !== 'admin');
   $('navAdmin').classList.toggle('hidden', user.role !== 'admin');
+  // Mot de passe temporaire (posé par un admin) : invitation à
+  // le changer, sans bloquer l’application.
+  $('mustChangePasswordNotice').classList.toggle('hidden', !user.mustChangePassword);
   $('profileUsername').textContent = user.username;
   $('profileEmail').textContent = user.email || '';
   const initial = user.username.charAt(0).toUpperCase();
@@ -411,14 +414,16 @@ function noteCard(note) {
   return article;
 }
 
-/** Retire un destinataire d’un partage, puis recharge les listes. */
+/** Retire un destinataire d’un partage, puis recharge les listes.
+ * L’erreur est affichée en toast : elle doit être visible depuis
+ * la vue Partagées, où l’élément d’erreur de l’éditeur est masqué. */
 async function revokeShare(noteId, userId) {
   try {
     await api(`/api/notes/${noteId}/shares/${userId}`, { method: 'DELETE' });
     await loadNotes();
     renderSharedView();
     showToast(t('editor.unshared'));
-  } catch (error) { $('editorError').textContent = error.message; }
+  } catch (error) { showToast(error.message); }
 }
 
 /** Carte d’une note partagée par moi, avec destinataires et révocation. */
@@ -535,15 +540,19 @@ function trashCard(note) {
   const restore = document.createElement('button');
   restore.type = 'button'; restore.className = 'btn small'; restore.textContent = t('trash.restore');
   restore.addEventListener('click', async () => {
-    await api(`/api/notes/${note.id}/restore`, { method: 'POST', body: '{}' });
-    await loadNotes();
+    try {
+      await api(`/api/notes/${note.id}/restore`, { method: 'POST', body: '{}' });
+      await loadNotes();
+    } catch (error) { showToast(error.message); }
   });
   const permanent = document.createElement('button');
   permanent.type = 'button'; permanent.className = 'btn small danger'; permanent.textContent = t('trash.deleteForever');
   permanent.addEventListener('click', async () => {
     if (!confirm(t('trash.confirmDelete'))) return;
-    await api(`/api/notes/${note.id}/permanent`, { method: 'DELETE' });
-    await loadNotes();
+    try {
+      await api(`/api/notes/${note.id}/permanent`, { method: 'DELETE' });
+      await loadNotes();
+    } catch (error) { showToast(error.message); }
   });
   actions.append(restore, permanent);
   article.append(title, body, meta, actions);
@@ -1025,6 +1034,7 @@ $('changePasswordForm').addEventListener('submit', async (event) => {
     });
     event.target.reset();
     $('settingsOk').textContent = t('account.passwordChanged');
+    $('mustChangePasswordNotice').classList.add('hidden');
   } catch (error) { $('settingsError').textContent = error.message; }
 });
 
@@ -1093,14 +1103,30 @@ $('deleteAccountForm').addEventListener('submit', async (event) => {
 });
 
 // Sessions actives : liste, avec révocation sauf pour la courante.
+// Un échec de chargement est distingué d’une liste vide : sans ça,
+// une panne réseau affichait « Aucune autre session active » alors
+// que la liste n’avait simplement pas pu être chargée.
+let sessionsLoadFailed = false;
 async function loadSessions() {
-  const data = await api('/api/auth/sessions').catch(() => ({ sessions: [] }));
-  sessions = data.sessions || [];
+  try {
+    const data = await api('/api/auth/sessions');
+    sessions = data.sessions || [];
+    sessionsLoadFailed = false;
+  } catch {
+    sessions = [];
+    sessionsLoadFailed = true;
+  }
   renderSessions();
 }
 function renderSessions() {
   const box = $('sessionList');
   box.replaceChildren();
+  if (sessionsLoadFailed) {
+    $('sessionsEmpty').textContent = t('settings.sessionsLoadFailed');
+    $('sessionsEmpty').classList.remove('hidden');
+    return;
+  }
+  $('sessionsEmpty').textContent = t('settings.sessionsEmpty');
   $('sessionsEmpty').classList.toggle('hidden', sessions.length > 1);
   for (const session of sessions) {
     const row = document.createElement('div');
@@ -1200,10 +1226,13 @@ $('historyBtn').addEventListener('click', () => {
 });
 $('exportNoteBtn').addEventListener('click', async () => {
   if (editorDirty && !(await saveNote())) return;
-  const title = ($('noteTitle').value.trim() || t('notes.untitled'))
-    .replace(/[/\\:*?<>|]/g, '-').replaceAll('"', '-');
+  // Le titre est un textarea : les sauts de ligne sont repliés en
+  // espaces, sinon ils cassent le nom de fichier et le Markdown
+  // exporté (« # ligne1 » suivi de « ligne2 » en paragraphe).
+  const cleanTitle = ($('noteTitle').value || '').replace(/\s+/g, ' ').trim() || t('notes.untitled');
+  const title = cleanTitle.replace(/[/\\:*?<>|]/g, '-').replaceAll('"', '-');
   const blob = new Blob(
-    [`# ${$('noteTitle').value || t('notes.untitled')}\n\n${$('noteBody').value}`],
+    [`# ${cleanTitle}\n\n${$('noteBody').value}`],
     { type: 'text/markdown' },
   );
   const a = document.createElement('a');

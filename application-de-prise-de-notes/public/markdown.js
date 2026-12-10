@@ -17,22 +17,64 @@ export function escapeHtml(value) {
     .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
+/**
+ * Liens [texte](url) : balayage manuel plutôt qu’une regex, pour
+ * accepter les parenthèses équilibrées dans l’URL (ex. Wikipédia :
+ * https://fr.wikipedia.org/wiki/Paris_(homonymie)). Le remplaçant
+ * reçoit (label, url) et renvoie le remplacement, ou null pour
+ * laisser le texte tel quel (URL invalide ou parenthèses non
+ * équilibrées). Les URL autorisées restent http(s) et mailto.
+ */
+function replaceMarkdownLinks(text, replacer) {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const open = text.indexOf('[', i);
+    if (open === -1) { out += text.slice(i); break; }
+    const closeText = text.indexOf('](', open + 1);
+    if (closeText === -1) { out += text.slice(i); break; }
+    const urlStart = closeText + 2;
+    let depth = 1;
+    let j = urlStart;
+    let broken = false;
+    while (j < text.length && depth > 0) {
+      const ch = text[j];
+      if (ch === ' ' || ch === '\n' || ch === '\t') { broken = true; break; }
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      j++;
+    }
+    if (broken || depth !== 0) { out += text.slice(i, closeText + 2); i = closeText + 2; continue; }
+    const label = text.slice(open + 1, closeText);
+    const url = text.slice(urlStart, j - 1);
+    const replacement = label && /^(https?:\/\/|mailto:)\S+$/.test(url) ? replacer(label, url) : null;
+    if (replacement === null) { out += text.slice(i, closeText + 2); i = closeText + 2; continue; }
+    out += text.slice(i, open) + replacement;
+    i = j;
+  }
+  return out;
+}
+
 function renderInline(escaped) {
   // Code inline d’abord, mis de côté pour ne pas y appliquer le reste.
+  // Le marqueur porte un nonce aléatoire par rendu : une séquence
+  // littérale « NUL + chiffres + NUL » dans le corps ne peut plus
+  // être confondue avec un marqueur (elle affichait « undefined »).
   const codeSpans = [];
+  const nonce = Math.random().toString(36).slice(2, 10);
   let out = escaped.replace(/`([^`]+)`/g, (_, code) => {
     codeSpans.push(code);
-    return `\u0000${codeSpans.length - 1}\u0000`;
+    return `\u0000${nonce}:${codeSpans.length - 1}\u0000`;
   });
+  out = replaceMarkdownLinks(out,
+    (label, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
   out = out
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g,
-      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/__([^_]+)__/g, '<strong>$1</strong>')
     .replace(/\*([^*]+)\*/g, '<em>$1</em>')
     .replace(/(^|[\s(])_([^_]+)_/g, '$1<em>$2</em>')
     .replace(/~~([^~]+)~~/g, '<del>$1</del>');
-  return out.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codeSpans[Number(i)]}</code>`);
+  return out.replace(new RegExp(`\\u0000${nonce}:(\\d+)\\u0000`, 'g'), (_, i) => `<code>${codeSpans[Number(i)]}</code>`);
 }
 
 /**
@@ -282,12 +324,15 @@ export function plainTextExcerpt(source) {
     // Ligne de séparation de tableau : que des pipes, tirets,
     // deux-points et espaces.
     if (/^[\s|:-]*$/.test(line) && line.includes('-') && line.includes('|')) continue;
-    const text = line
+    let text = line
       .replace(/^\s*#{1,6}\s+/, '')
       .replace(/^\s*>\s?/, '')
       .replace(/^\s*(?:[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+)/, '')
-      .replace(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/, '')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/, '');
+    // Liens [texte](url) : parenthèses équilibrées acceptées dans
+    // l’URL, comme dans le rendu (voir replaceMarkdownLinks).
+    text = replaceMarkdownLinks(text, (label) => label);
+    text = text
       .replace(/(\*\*|__)(.*?)\1/g, '$2')
       .replace(/\*([^*]+)\*/g, '$1')
       .replace(/_([^_]+)_/g, '$1')

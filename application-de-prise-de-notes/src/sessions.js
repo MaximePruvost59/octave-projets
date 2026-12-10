@@ -35,7 +35,7 @@ export async function currentUser(req, res) {
   const token = sessionToken(req);
   if (!token) return null;
   const { rows } = await query(
-    `SELECT u.id, u.username, u.role, u.email, u.language, u.color, s.id AS session_id, s.expires_at
+    `SELECT u.id, u.username, u.role, u.email, u.language, u.color, u.must_change_password, s.id AS session_id, s.expires_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now() AND u.disabled_at IS NULL`,
     [tokenHash(token)],
@@ -63,5 +63,11 @@ export async function requireAdmin(req, res) {
 }
 
 export function publicUser(row) {
-  return { id: Number(row.id), username: row.username, role: row.role || 'user', email: row.email || null, language: userLanguage(row), color: userColor(row) };
+  return {
+    id: Number(row.id), username: row.username, role: row.role || 'user',
+    email: row.email || null, language: userLanguage(row), color: userColor(row),
+    // Vrai après un reset admin par mot de passe temporaire : le
+    // front invite alors à choisir un nouveau mot de passe.
+    mustChangePassword: Boolean(row.must_change_password),
+  };
 }

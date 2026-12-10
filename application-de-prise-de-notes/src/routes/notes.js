@@ -67,12 +67,14 @@ if (req.method === 'GET' && pathname === '/api/notes') {
      WHERE n.deleted_at IS NULL
        AND (n.owner_id = $1 OR EXISTS (SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.user_id = $1))
        AND ($2 = '' OR EXISTS (SELECT 1 FROM note_tags nt WHERE nt.note_id = n.id AND nt.tag = $2))
-     ORDER BY (n.owner_id = $1) DESC, n.pinned DESC, n.updated_at DESC`,
+     ORDER BY (n.owner_id = $1) DESC, n.pinned DESC, n.updated_at DESC LIMIT 500`,
     [user.id, tag],
   );
   // Recherche texte en mémoire : insensible aux accents/casse, mots
   // en ET logique (voir matchesSearch). Volume personnel, pas de
-  // besoin d’index plein texte ni de l’extension unaccent.
+  // besoin d’index plein texte ni de l’extension unaccent. La liste
+  // est plafonnée à 500 notes côté serveur (le tri précède la limite,
+  // donc ce sont les 500 plus récentes/épinglées qui sont renvoyées).
   const notes = rows.map(noteRow).filter((n) => matchesSearch(n, q));
   return sendJson(res, 200, {
     mine: notes.filter((n) => n.relation === 'owner'),

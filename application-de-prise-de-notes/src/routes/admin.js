@@ -13,7 +13,7 @@ import { readJson, sendJson } from '../http.js';
 import { requireAdmin } from '../sessions.js';
 import { serverT, userLanguage } from '../i18n.js';
 import { sendPasswordResetEmail, smtpConfigured } from '../mailer.js';
-import { appBaseUrl, resetTokenMinutes } from '../config.js';
+import { appBaseUrl, resetTokenMinutes, temporaryPasswordHours } from '../config.js';
 
 export async function handleAdmin(req, res, pathname) {
   const admin = await requireAdmin(req, res);
@@ -26,7 +26,7 @@ export async function handleAdmin(req, res, pathname) {
            WHERE s.user_id = u.id AND n.deleted_at IS NULL)::int AS shares_received,
          (SELECT count(*) FROM note_shares s JOIN notes n ON n.id = s.note_id
            WHERE n.owner_id = u.id AND n.deleted_at IS NULL)::int AS shares_given
-       FROM users u ORDER BY u.created_at, u.id`,
+       FROM users u ORDER BY u.created_at, u.id LIMIT 500`,
     );
     return sendJson(res, 200, {
       users: rows.map((r) => ({
@@ -47,32 +47,50 @@ export async function handleAdmin(req, res, pathname) {
   if (userMatch && req.method === 'PATCH') {
     const input = await readJson(req);
     const targetId = Number(userMatch[1]);
-    if (typeof input.disabled === 'boolean') {
+    const hasDisabled = 'disabled' in input;
+    const hasRole = 'role' in input;
+    // Les deux champs peuvent être modifiés par le même PATCH :
+    // ils sont appliqués l’un après l’autre, jamais ignorés en
+    // silence. Un corps vide ou un type incorrect est refusé.
+    if (hasDisabled && typeof input.disabled !== 'boolean') {
+      throw new HttpError(400, serverT(userLanguage(admin), 'error.disabledBooleanRequired'));
+    }
+    if (hasRole && typeof input.role !== 'string') {
+      throw new HttpError(400, serverT(userLanguage(admin), 'error.roleInvalid'));
+    }
+    if (!hasDisabled && !hasRole) {
+      throw new HttpError(400, serverT(userLanguage(admin), 'error.adminUpdateEmpty'));
+    }
+    const { rows: target } = await query(
+      'SELECT id, username, role, disabled_at FROM users WHERE id = $1', [targetId],
+    );
+    if (!target[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
+    let disabled = Boolean(target[0].disabled_at);
+    let role = target[0].role;
+    if (hasDisabled) {
       if (targetId === Number(admin.id) && input.disabled) {
         throw new HttpError(400, serverT(userLanguage(admin), 'error.cannotDisableSelf'));
       }
-      const { rows } = await query(
-        'UPDATE users SET disabled_at = CASE WHEN $1 THEN now() ELSE NULL END WHERE id = $2 RETURNING id, username, disabled_at',
-        [input.disabled, targetId],
-      );
-      if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
-      if (input.disabled) await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
-      return sendJson(res, 200, { user: { id: Number(rows[0].id), username: rows[0].username, disabled: Boolean(rows[0].disabled_at) } });
+      disabled = input.disabled;
     }
-    if (typeof input.role === 'string') {
-      const role = input.role === 'admin' ? 'admin' : input.role === 'user' ? 'user' : null;
-      if (!role) throw new HttpError(400, serverT(userLanguage(admin), 'error.roleInvalid'));
-      if (targetId === Number(admin.id) && role === 'user') {
+    if (hasRole) {
+      const newRole = input.role === 'admin' ? 'admin' : input.role === 'user' ? 'user' : null;
+      if (!newRole) throw new HttpError(400, serverT(userLanguage(admin), 'error.roleInvalid'));
+      if (targetId === Number(admin.id) && newRole === 'user') {
         throw new HttpError(400, serverT(userLanguage(admin), 'error.cannotDemoteSelf'));
       }
-      const { rows } = await query(
-        'UPDATE users SET role = $1 WHERE id = $2 RETURNING id, username, role',
-        [role, targetId],
-      );
-      if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
-      return sendJson(res, 200, { user: { id: Number(rows[0].id), username: rows[0].username, role: rows[0].role } });
+      role = newRole;
     }
-    throw new HttpError(400, serverT(userLanguage(admin), 'error.disabledBooleanRequired'));
+    const { rows } = await query(
+      `UPDATE users SET disabled_at = CASE WHEN $1 THEN now() ELSE NULL END, role = $2
+       WHERE id = $3 RETURNING id, username, role, disabled_at`,
+      [disabled, role, targetId],
+    );
+    if (disabled) await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
+    return sendJson(res, 200, { user: {
+      id: Number(rows[0].id), username: rows[0].username,
+      disabled: Boolean(rows[0].disabled_at), role: rows[0].role,
+    } });
   }
 
   if (userMatch && req.method === 'DELETE') {
@@ -88,8 +106,19 @@ export async function handleAdmin(req, res, pathname) {
   if (resetMatch && req.method === 'POST') {
     const input = await readJson(req);
     const mode = input.mode === 'temporary-password' ? 'temporary-password' : 'recovery-code';
-    const { rows } = await query('SELECT id, username FROM users WHERE id = $1', [resetMatch[1]]);
+    const { rows } = await query('SELECT id, username, disabled_at FROM users WHERE id = $1', [resetMatch[1]]);
     if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
+    // Un admin ne réinitialise pas son propre mot de passe par
+    // ici (cela fermerait sa session courante tout en lui renvoyant
+    // le secret) : c’est « Changer le mot de passe » qui sert à ça.
+    if (Number(rows[0].id) === Number(admin.id)) {
+      throw new HttpError(400, serverT(userLanguage(admin), 'error.cannotResetSelf'));
+    }
+    // Réinitialiser un compte désactivé n’a pas de sens : il faut
+    // d’abord le réactiver.
+    if (rows[0].disabled_at) {
+      throw new HttpError(400, serverT(userLanguage(admin), 'error.userDisabled'));
+    }
     await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
     // Le reset invalide aussi les jetons de reset existants et, en
     // mode mot de passe temporaire, le code de récupération (en mode
@@ -97,11 +126,16 @@ export async function handleAdmin(req, res, pathname) {
     await query('DELETE FROM password_reset_tokens WHERE user_id = $1', [rows[0].id]);
     if (mode === 'temporary-password') {
       const temporaryPassword = generateTemporaryPassword();
+      const expiresAt = new Date(Date.now() + temporaryPasswordHours * 3600_000);
       await query(
-        'UPDATE users SET password_hash = $1, recovery_code_hash = NULL, password_changed_at = now() WHERE id = $2',
-        [await hashSecret(temporaryPassword), rows[0].id],
+        `UPDATE users SET password_hash = $1, recovery_code_hash = NULL, password_changed_at = now(),
+           password_expires_at = $2, must_change_password = TRUE WHERE id = $3`,
+        [await hashSecret(temporaryPassword), expiresAt, rows[0].id],
       );
-      return sendJson(res, 200, { ok: true, mode, temporaryPassword });
+      return sendJson(res, 200, {
+        ok: true, mode, temporaryPassword,
+        temporaryPasswordExpiresAt: expiresAt.toISOString(),
+      });
     }
     const recoveryCode = generateRecoveryCode();
     await query('UPDATE users SET recovery_code_hash = $1 WHERE id = $2',
