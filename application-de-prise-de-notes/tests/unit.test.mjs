@@ -1024,6 +1024,36 @@ test('admin : lignes-cartes de la maquette, pas de tableau', () => {
   assert.equal(FRONT_STRINGS.fr['admin.you'], 'Vous');
 });
 
+// Dialogue de partage (maquette) : à l’ouverture, on ne voit que le
+// titre et le champ de recherche — la ligne d’explication et la
+// section des destinataires sont masquées par défaut et ne
+// réapparaissent qu’à la frappe ou quand un partage existe ; la
+// mention « Aucun destinataire » n’est injectée que si la section
+// est visible ; l’indice « 2 caractères » n’apparaît qu’après le
+// premier caractère saisi.
+test('partage : lignes masquées par défaut, visibles à la frappe', () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const html = readFileSync(path.join(root, '../public/index.html'), 'utf8');
+  assert.match(html, /id="shareModeText" class="share-mode-text hidden"/);
+  assert.match(html, /id="sharedWithTitle" class="share-recipients-title hidden"/);
+  assert.match(html, /id="sharedWith" class="chips hidden"/);
+  assert.match(html, /data-i18n="editor\.sharedWithTitle"/);
+  const css = readFileSync(path.join(root, '../public/styles.css'), 'utf8');
+  assert.match(css, /\.share-recipients-title\s*\{/);
+  const app = readFileSync(path.join(root, '../public/app.js'), 'utf8');
+  assert.match(app, /function updateShareVisibility\(\)/);
+  assert.match(app, /\$\('shareModeText'\)\.classList\.toggle\('hidden', !typed\)/);
+  assert.match(app, /\$\('sharedWithTitle'\)\.classList\.toggle\('hidden', !showRecipients\)/);
+  assert.match(app, /\$\('sharedWith'\)\.classList\.toggle\('hidden', !showRecipients\)/);
+  assert.match(app, /const typed = \$\('shareUsername'\)\.value\.trim\(\)\.length > 0/);
+  assert.match(app, /const showRecipients = typed \|\| hasRecipients/);
+  assert.match(app, /if \(!editing\?\.sharedWith\?\.length && !box\.classList\.contains\('hidden'\)\) box\.textContent = t\('editor\.noRecipients'\)/);
+  assert.ok(app.match(/updateShareVisibility\(\)/g).length >= 3, 'updateShareVisibility doit être appelée (rendu + frappe)');
+  assert.match(app, /if \(query\.length === 1\) box\.textContent = t\('editor\.shareMinChars'\)/);
+  assert.equal(FRONT_STRINGS.fr['editor.sharedWithTitle'], 'Déjà partagée avec');
+  assert.equal(FRONT_STRINGS.en['editor.sharedWithTitle'], 'Already shared with');
+});
+
 // Coquille : les libellés du rail tiennent dans la barre étroite
 // (88 px) — « Paramètres » ne déborde plus, il se replie.
 test('coquille : libellés du rail tiennent dans la barre étroite', () => {

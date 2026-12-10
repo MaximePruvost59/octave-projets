@@ -489,6 +489,19 @@ async function loadTrash() {
   renderTrash();
 }
 
+// Visibilité du dialogue de partage (maquette) : à l’ouverture, on
+// ne voit que le titre et le champ de recherche. La ligne
+// d’explication réapparaît dès la première frappe, et la section des
+// destinataires dès qu’un partage existe ou qu’une saisie a été faite.
+function updateShareVisibility() {
+  const typed = $('shareUsername').value.trim().length > 0;
+  const hasRecipients = (editing?.sharedWith || []).length > 0;
+  const showRecipients = typed || hasRecipients;
+  $('shareModeText').classList.toggle('hidden', !typed);
+  $('sharedWithTitle').classList.toggle('hidden', !showRecipients);
+  $('sharedWith').classList.toggle('hidden', !showRecipients);
+}
+
 function renderSharedWith() {
   const box = $('sharedWith');
   box.replaceChildren();
@@ -511,7 +524,10 @@ function renderSharedWith() {
     chip.append(remove);
     box.append(chip);
   }
-  if (!editing?.sharedWith?.length) box.textContent = t('editor.noRecipients');
+  updateShareVisibility();
+  // La mention d’absence de destinataire n’est injectée que si la
+  // section est visible (saisie en cours ou partage existant).
+  if (!editing?.sharedWith?.length && !box.classList.contains('hidden')) box.textContent = t('editor.noRecipients');
 }
 
 function renderEditingTags() {
@@ -1186,6 +1202,7 @@ function renderShareResults(users, query) {
 $('shareUsername').addEventListener('input', () => {
   const query = $('shareUsername').value.trim();
   clearTimeout(shareSearchTimer);
+  updateShareVisibility();
   const seq = ++shareSearchSeq;
   if (query.length < 2) { renderShareResults([], query); return; }
   shareSearchTimer = setTimeout(async () => {

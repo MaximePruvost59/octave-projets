@@ -299,6 +299,7 @@ dialog::backdrop { background: var(--scrim); }
 .editor-meta { display: flex; gap: 16px; flex-wrap: wrap; font-size: .88rem; }
 .share-box { border-top: 1px solid var(--outline-variant); padding-top: 16px; }
 .share-mode-text { margin: 0 0 10px; color: var(--on-surface-variant); font-size: .92rem; }
+.share-recipients-title { margin: 0 0 8px; font-size: 1rem; font-weight: 600; }
 .share-search { display: grid; gap: 8px; }
 .share-results { display: grid; gap: 6px; font-size: .92rem; }
 .share-result { text-align: left; border: 1px solid var(--outline-variant); border-radius: 14px;

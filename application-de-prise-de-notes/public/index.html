@@ -290,8 +290,9 @@
                 </div>
                 <div id="shareBox" class="share-box hidden">
                   <h3 data-i18n="editor.share">Partage</h3>
-                  <p class="share-mode-text" data-i18n="editor.shareAddPerson">Nom d’utilisateur ou adresse e-mail complète</p>
-                  <div id="sharedWith" class="chips"></div>
+                  <p id="shareModeText" class="share-mode-text hidden" data-i18n="editor.shareAddPerson">Nom d’utilisateur ou adresse e-mail complète</p>
+                  <h4 id="sharedWithTitle" class="share-recipients-title hidden" data-i18n="editor.sharedWithTitle">Déjà partagée avec</h4>
+                  <div id="sharedWith" class="chips hidden"></div>
                   <div class="share-search">
                     <input id="shareUsername" type="search" autocomplete="off" data-i18n-placeholder="editor.searchUserPlaceholder" placeholder="Rechercher un utilisateur à ajouter…">
                     <div id="shareResults" class="share-results" aria-live="polite"></div>
