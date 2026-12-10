@@ -9,13 +9,13 @@
  * Le helper api() est dupliqué dans admin.js à dessein : deux pages
  * indépendantes, pas de module partagé à charger.
  */
-import { renderMarkdown, applyMarkdownAction } from '/markdown.js';
+import { renderMarkdown, applyMarkdownAction, markdownActionStates } from '/markdown.js';
 import {
   applyStaticI18n, getLanguage, hasStoredLanguage, localeFor, normalizeLanguage, setLanguage as setI18nLanguage,
   storeLanguage, storedLanguage, t,
 } from '/i18n.js';
 import {
-  SUPPORTED_COLORS, applyColor, applyTheme, hasStoredColor, storeColor, storedColor,
+  SUPPORTED_COLORS, DEFAULT_COLOR, applyColor, applyTheme, hasStoredColor, storeColor, storedColor,
   storedTheme, COLOR_SWATCH,
 } from '/theme.js';
 import {
@@ -74,13 +74,12 @@ function showToast(message) {
 // base (users.language) une fois connecté. La bascule est immédiate :
 // les textes statiques sont réappliqués et les listes re-rendues.
 // Aligne chaque contrôle de langue sur la langue appliquée : puce FR
-// en haut à droite, segment des Paramètres, sélecteur de l’écran de
+// en haut à droite, segment des Paramètres, segment de l’écran de
 // connexion. Sans ça, au chargement, les textes suivent la langue
 // stockée mais les contrôles affichent la première option.
 function syncLanguageSelects(lang) {
-  for (const id of ['authLanguageSelect']) {
-    const el = $(id);
-    if (el) el.value = lang;
+  for (const btn of document.querySelectorAll('#authLangSeg [data-lang]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.lang === lang));
   }
   $('langChipLabel').textContent = lang === 'en' ? 'EN' : 'FR';
   for (const btn of document.querySelectorAll('#langSeg [data-lang]')) {
@@ -89,6 +88,11 @@ function syncLanguageSelects(lang) {
 }
 
 function setViewTitle() {
+  if (currentView === 'editor') {
+    // Page dédiée : le titre est celui de la note en cours d’édition.
+    $('viewTitle').textContent = editing?.title?.trim() || t('editor.new');
+    return;
+  }
   const titles = {
     notes: 'app.myNotes', shared: 'nav.shared', trash: 'trash.title', settings: 'nav.settings',
   };
@@ -120,10 +124,7 @@ async function applyLanguage(lang, { save = true } = {}) {
   updateWordCount();
   $('editorError').textContent = '';
   $('shareResults').replaceChildren();
-  if (previewOpen) {
-    $('previewBtn').textContent = t('editor.previewHide');
-    renderPreview();
-  }
+  if (previewOpen) renderPreview();
   if (currentUser && save) {
     try { await api('/api/auth/language', { method: 'POST', body: JSON.stringify({ language: next }) }); } catch { /* le choix local reste appliqué */ }
   }
@@ -135,7 +136,11 @@ async function applyLanguage(lang, { save = true } = {}) {
 
 function bindLanguageSelect(id) {
   const el = $(id);
-  if (el) el.addEventListener('change', () => { applyLanguage(el.value).catch(() => {}); });
+  if (!el) return;
+  el.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-lang]');
+    if (btn) applyLanguage(btn.dataset.lang).catch(() => {});
+  });
 }
 setI18nLanguage(storedLanguage());
 
@@ -194,16 +199,21 @@ function renderColorSwatches() {
     const dot = document.createElement('span');
     dot.className = `swatch-dot swatch-${color}`;
     dot.style.background = COLOR_SWATCH[color];
+    // Pastille + nom sur une ligne, mention sur une seconde ligne
+    // (comme dans le prototype : « Pastel », ou « Identité Notave ·
+    // par défaut » pour la couleur par défaut).
+    const text = document.createElement('span');
+    text.className = 'swatch-text';
     const name = document.createElement('span');
     name.className = 'swatch-name';
     name.textContent = t(`color.${color}`);
-    btn.append(dot, name);
-    if (PASTEL_COLORS.includes(color)) {
-      const badge = document.createElement('span');
-      badge.className = 'swatch-pastel';
-      badge.textContent = t('color.pastel');
-      btn.append(badge);
-    }
+    const sub = document.createElement('span');
+    sub.className = 'swatch-sub';
+    sub.textContent = PASTEL_COLORS.includes(color)
+      ? t('color.pastel')
+      : (color === DEFAULT_COLOR ? t('color.defaultNote') : '');
+    text.append(name, sub);
+    btn.append(dot, text);
     btn.addEventListener('click', async () => {
       $('colorSaved').textContent = '';
       $('settingsError').textContent = '';
@@ -214,27 +224,45 @@ function renderColorSwatches() {
   }
 }
 
-// Navigation : vues Notes / Partagées / Corbeille / Paramètres.
-// Le FAB n’apparaît que sur la liste des notes (classe fab-on).
+// Navigation : vues Notes / Partagées / Corbeille / Paramètres /
+// Éditeur (page dédiée, comme dans le prototype). Le FAB « Nouvelle
+// note » est global : présent sur tous les écrans de l’appli, comme
+// dans la maquette (il n’est masqué que quand on n’est pas connecté).
+let editorReturnView = 'notes';
 function showView(name) {
   currentView = name;
-  for (const view of ['notes', 'shared', 'trash', 'settings']) {
+  for (const view of ['notes', 'shared', 'trash', 'settings', 'editor']) {
     $(`view-${view}`).classList.toggle('hidden', view !== name);
   }
   for (const btn of document.querySelectorAll('[data-nav]')) {
     btn.classList.toggle('active', btn.dataset.nav === name);
   }
   setViewTitle();
-  $('appShell').classList.toggle('fab-on', name === 'notes');
   if (name === 'trash') loadTrash().catch(() => {});
   if (name === 'shared') renderSharedView();
   if (name === 'settings') loadSessions().catch(() => {});
   window.scrollTo({ top: 0 });
 }
 for (const btn of document.querySelectorAll('[data-nav]')) {
-  btn.addEventListener('click', () => showView(btn.dataset.nav));
+  btn.addEventListener('click', async () => {
+    if (currentView === 'editor' && !(await closeEditorPage())) return;
+    showView(btn.dataset.nav);
+  });
 }
-$('railAvatar').addEventListener('click', () => showView('settings'));
+$('railAvatar').addEventListener('click', async () => {
+  if (currentView === 'editor' && !(await closeEditorPage())) return;
+  showView('settings');
+});
+
+/** Quitte la page d’édition : tente d’enregistrer d’abord ; en cas
+ * d’échec on reste sur l’éditeur. Retourne false si on n’a pas quitté. */
+async function closeEditorPage() {
+  if (editorDirty && !(await saveNote())) return false;
+  $('view-editor').classList.add('hidden');
+  showView(editorReturnView || 'notes');
+  await loadNotes().catch(() => {});
+  return true;
+}
 
 function showApp(user) {
   currentUser = user;
@@ -285,7 +313,7 @@ function showAuth() {
   $('recoveryView').classList.add('hidden');
   $('authView').classList.remove('hidden');
   $('appViews').classList.add('hidden');
-  $('appShell').classList.remove('authed', 'fab-on');
+  $('appShell').classList.remove('authed');
   $('logoutBtn').classList.add('hidden');
 }
 
@@ -373,6 +401,12 @@ function renderTagFilters() {
 /** Re-rend les listes de notes à partir des données déjà chargées (synchrone). */
 function renderNotes() {
   renderTagFilters();
+  // Sous-titre de la maquette : « note + Octave — N notes, dont M partagées ».
+  const sharedCount = notes.shared.length
+    + notes.mine.filter((n) => n.sharedWith.length).length;
+  $('notesSubtitle').textContent = t('notes.subtitle', {
+    total: notes.mine.length + notes.shared.length, shared: sharedCount,
+  });
   $('mine').replaceChildren(...notes.mine.map(noteCard));
   $('shared').replaceChildren(...notes.shared.map(noteCard));
   $('mineEmpty').classList.toggle('hidden', notes.mine.length > 0);
@@ -584,17 +618,23 @@ async function saveNote() {
 
 // Aperçu Markdown : rendu échappé (public/markdown.js), cases à
 // cocher cliquables qui basculent l’état dans le texte source.
+// Bascule Édition/Aperçu segmentée (maquette) : en Aperçu, le champ
+// de saisie est masqué et le rendu s’affiche à la place.
 let previewOpen = false;
 function renderPreview() {
   $('notePreview').innerHTML = renderMarkdown($('noteBody').value)
     || `<p class="muted">${t('editor.previewEmpty')}</p>`;
 }
-$('previewBtn').addEventListener('click', () => {
-  previewOpen = !previewOpen;
-  $('notePreview').classList.toggle('hidden', !previewOpen);
-  $('previewBtn').textContent = previewOpen ? t('editor.previewHide') : t('editor.previewShow');
-  if (previewOpen) renderPreview();
-});
+function setPreview(open) {
+  previewOpen = open;
+  $('noteBody').classList.toggle('hidden', open);
+  $('notePreview').classList.toggle('hidden', !open);
+  $('modeEditBtn').setAttribute('aria-pressed', String(!open));
+  $('modePreviewBtn').setAttribute('aria-pressed', String(open));
+  if (open) renderPreview();
+}
+$('modeEditBtn').addEventListener('click', () => setPreview(false));
+$('modePreviewBtn').addEventListener('click', () => setPreview(true));
 $('notePreview').addEventListener('change', (event) => {
   const box = event.target.closest('input[type="checkbox"][data-line]');
   if (!box) return;
@@ -616,14 +656,21 @@ function mdPlaceholders() {
     code: t('editor.mdCodeText'), linkText: t('editor.mdLinkText'), linkUrl: t('editor.mdLinkUrl'),
   };
 }
+/** État actif des boutons (maquette) : le bouton du formatage sous
+ * le curseur / de la sélection est surligné (aria-pressed). */
+function updateMdToolbarState() {
+  const body = $('noteBody');
+  if (!body) return;
+  const states = markdownActionStates(body.value, body.selectionStart ?? 0, body.selectionEnd ?? 0);
+  for (const btn of document.querySelectorAll('#mdToolbar [data-md]')) {
+    const action = btn.dataset.md;
+    if (action in states) btn.setAttribute('aria-pressed', String(states[action]));
+  }
+}
 $('mdToolbar').addEventListener('click', (event) => {
   const btn = event.target.closest('[data-md]');
   if (!btn) return;
-  if (previewOpen) {
-    previewOpen = false;
-    $('notePreview').classList.add('hidden');
-    $('previewBtn').textContent = t('editor.previewShow');
-  }
+  if (previewOpen) setPreview(false);
   const body = $('noteBody');
   const result = applyMarkdownAction(
     body.value, body.selectionStart ?? 0, body.selectionEnd ?? 0,
@@ -632,6 +679,7 @@ $('mdToolbar').addEventListener('click', (event) => {
   body.value = result.text;
   body.focus();
   body.setSelectionRange(result.selectionStart, result.selectionEnd);
+  updateMdToolbarState();
   markDirty();
 });
 
@@ -683,12 +731,31 @@ async function loadVersions() {
 }
 
 function refreshEditorControls() {
-  $('editorTitle').textContent = editing ? t('editor.edit') : t('editor.new');
+  // Le titre de l’écran est celui de la note (barre haute).
+  setViewTitle();
+  renderEditorMeta();
   $('shareBox').classList.toggle('hidden', !editing || editing.relation !== 'owner');
+  $('shareBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
   $('deleteNoteBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
   $('leaveShareBtn').classList.toggle('hidden', !editing || editing.relation !== 'shared');
   $('pinNoteBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
   $('pinNoteBtn').textContent = editing?.pinned ? t('editor.unpin') : t('editor.pin');
+}
+
+/** Ligne de méta de l’éditeur (maquette) : Privée / Partagée avec… /
+ * Partagée par…, et date de dernière modification. */
+function renderEditorMeta() {
+  const meta = $('editorMeta');
+  if (!editing) { meta.textContent = ''; return; }
+  const relation = editing.relation === 'shared'
+    ? t('notes.sharedBy', { username: editing.ownerUsername })
+    : (editing.sharedWith?.length
+      ? t('notes.sharedWith', { users: editing.sharedWith.map((u) => u.username).join(', ') })
+      : t('notes.private'));
+  const modified = editing.updatedAt
+    ? t('editor.modifiedOn', { date: new Date(editing.updatedAt).toLocaleString(localeFor(getLanguage())) })
+    : '';
+  meta.textContent = modified ? `${relation} · ${modified}` : relation;
 }
 
 /** Le titre est un champ qui grandit avec le texte : jamais tronqué. */
@@ -699,6 +766,7 @@ function autoGrowTitle() {
 }
 
 function openEditor(note = null) {
+  if (currentView !== 'editor') editorReturnView = currentView;
   editing = note ? structuredClone(note) : null;
   editingTags = [...(note?.tags || [])];
   editorDirty = false;
@@ -715,9 +783,21 @@ function openEditor(note = null) {
   refreshEditorControls();
   renderEditingTags();
   renderSharedWith();
-  if (previewOpen) renderPreview();
+  if (previewOpen) setPreview(false);
   loadVersions().catch(() => {});
-  $('editor').showModal();
+  // Page dédiée (maquette) : on masque les autres vues, on affiche
+  // l’éditeur et on remonte en haut.
+  currentView = 'editor';
+  for (const view of ['notes', 'shared', 'trash', 'settings']) {
+    $(`view-${view}`).classList.add('hidden');
+  }
+  for (const btn of document.querySelectorAll('[data-nav]')) {
+    btn.classList.remove('active');
+  }
+  $('view-editor').classList.remove('hidden');
+  setViewTitle();
+  updateMdToolbarState();
+  window.scrollTo({ top: 0 });
   // Après l’ouverture : le champ est visible, sa hauteur se mesure.
   autoGrowTitle();
 }
@@ -953,34 +1033,80 @@ $('search').addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => loadNotes().catch(console.error), 250);
 });
-$('fab').addEventListener('click', () => openEditor());
-$('railFab').addEventListener('click', () => openEditor());
-$('noteTitle').addEventListener('input', () => { markDirty(); autoGrowTitle(); });
-$('noteBody').addEventListener('input', () => { markDirty(); updateWordCount(); if (previewOpen) renderPreview(); });
+async function openNewNote() {
+  if (currentView === 'editor') {
+    if (editorDirty && !(await saveNote())) return;
+    $('view-editor').classList.add('hidden');
+  }
+  openEditor();
+}
+$('fab').addEventListener('click', () => { openNewNote().catch(() => {}); });
+$('railFab').addEventListener('click', () => { openNewNote().catch(() => {}); });
+
+// Le FAB flottant se replie quand on fait défiler vers le bas (il ne
+// recouvre jamais le contenu en cours de lecture) et réapparaît dès
+// qu’on remonte — comportement Material 3 standard.
+let lastScrollY = window.scrollY;
+window.addEventListener('scroll', () => {
+  const y = window.scrollY;
+  $('fab').classList.toggle('fab-hidden', y > lastScrollY && y > 120);
+  lastScrollY = y;
+}, { passive: true });
+$('noteTitle').addEventListener('input', () => {
+  markDirty();
+  autoGrowTitle();
+  if (currentView === 'editor') setViewTitle();
+});
+$('noteBody').addEventListener('input', () => {
+  markDirty();
+  updateWordCount();
+  updateMdToolbarState();
+  if (previewOpen) renderPreview();
+});
+for (const event of ['keyup', 'click', 'select']) {
+  $('noteBody').addEventListener(event, updateMdToolbarState);
+}
 $('addTagBtn').addEventListener('click', addTagFromInput);
 $('tagInput').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTagFromInput(); }
 });
-$('closeEditor').addEventListener('click', async () => {
-  // On tente d’enregistrer avant de fermer ; en cas d’échec on reste ouvert.
+$('backEditor').addEventListener('click', () => { closeEditorPage().catch(() => {}); });
+
+// En-tête de l’éditeur (maquette) : Historique, Exporter, Partager.
+$('historyBtn').addEventListener('click', () => {
+  if (!currentVersions.length) { showToast(t('editor.noHistory')); return; }
+  $('historyBox').classList.toggle('hidden');
+});
+$('exportNoteBtn').addEventListener('click', async () => {
   if (editorDirty && !(await saveNote())) return;
-  $('editor').close();
+  const title = ($('noteTitle').value.trim() || t('notes.untitled'))
+    .replace(/[/\\:*?<>|]/g, '-').replaceAll('"', '-');
+  const blob = new Blob(
+    [`# ${$('noteTitle').value || t('notes.untitled')}\n\n${$('noteBody').value}`],
+    { type: 'text/markdown' },
+  );
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${title}.md`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast(t('editor.exported'));
+});
+$('shareBtn').addEventListener('click', () => {
+  $('shareBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('shareUsername').focus();
 });
 
 $('editorForm').addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (await saveNote()) {
-    $('editor').close();
-    await loadNotes();
-  }
+  if (await saveNote()) await closeEditorPage();
 });
 
 $('pinNoteBtn').addEventListener('click', async () => {
   if (editorDirty && !(await saveNote())) return;
   try {
     await api(`/api/notes/${editing.id}`, { method: 'PATCH', body: JSON.stringify({ pinned: !editing.pinned }) });
-    $('editor').close();
-    await loadNotes();
+    await closeEditorPage();
   } catch (error) { $('editorError').textContent = error.message; }
 });
 
@@ -989,8 +1115,7 @@ $('deleteNoteBtn').addEventListener('click', async () => {
   if (!confirm(t('editor.confirmTrash'))) return;
   try {
     await api(`/api/notes/${editing.id}`, { method: 'DELETE' });
-    $('editor').close();
-    await loadNotes();
+    await closeEditorPage();
   } catch (error) { $('editorError').textContent = error.message; }
 });
 
@@ -999,8 +1124,7 @@ $('leaveShareBtn').addEventListener('click', async () => {
   if (!confirm(t('editor.confirmLeave'))) return;
   try {
     await api(`/api/notes/${editing.id}/shares/me`, { method: 'DELETE' });
-    $('editor').close();
-    await loadNotes();
+    await closeEditorPage();
   } catch (error) { $('editorError').textContent = error.message; }
 });
 
@@ -1130,7 +1254,7 @@ applyStaticI18n();
 renderColorSwatches();
 renderThemeSeg();
 syncLanguageSelects(getLanguage());
-bindLanguageSelect('authLanguageSelect');
+bindLanguageSelect('authLangSeg');
 setMode('login');
 // Code de récupération masqué par défaut dans les Paramètres.
 showGeneratedRecoveryCode(false);

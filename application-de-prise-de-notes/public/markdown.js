@@ -187,6 +187,55 @@ export function applyMarkdownAction(text, start, end, action, ph = {}) {
       return { text: source, selectionStart: start, selectionEnd: end };
   }
 }
+/**
+ * Boutons actifs de la barre Markdown pour une position de
+ * curseur / sélection donnée : fonction pure, testable unitairement.
+ * - gras/italique/barré/code : vrai si la sélection est enveloppée
+ *   dans les marqueurs, ou si le curseur est entre une paire de
+ *   marqueurs sur la même ligne ;
+ * - titres/listes/tâches/citation : vrai si la ligne du curseur
+ *   porte le préfixe (le gras prime sur l’italique : « ** » contient
+ *   des « * »).
+ * Lien, bloc de code et séparateur n’ont pas de bouton actif.
+ */
+export function markdownActionStates(text, start, end) {
+  const source = String(text ?? '');
+  const states = {
+    bold: false, italic: false, strike: false, code: false,
+    h1: false, h2: false, h3: false, ul: false, ol: false, task: false, quote: false,
+  };
+  const sel = source.slice(start, end);
+  const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+  let lineEnd = source.indexOf('\n', end);
+  if (lineEnd === -1) lineEnd = source.length;
+  const line = source.slice(lineStart, lineEnd);
+  const wrapped = (marker) => {
+    if (sel) {
+      return source.slice(start - marker.length, start) === marker
+        && source.slice(end, end + marker.length) === marker;
+    }
+    // Curseur seul : paire de marqueurs sur la même ligne, autour.
+    const before = source.slice(lineStart, start);
+    const after = source.slice(start, lineEnd);
+    const open = before.lastIndexOf(marker);
+    if (open === -1) return false;
+    if (after.indexOf(marker) === -1) return false;
+    // Pas d’autre marqueur ouvrant entre les deux.
+    return before.slice(open + marker.length).indexOf(marker) === -1;
+  };
+  states.bold = wrapped('**');
+  states.italic = wrapped('*') && !states.bold;
+  states.strike = wrapped('~~');
+  states.code = wrapped('`');
+  const heading = line.match(/^(#{1,3})\s/);
+  if (heading) states[`h${heading[1].length}`] = true;
+  states.task = /^\s*[-*]\s+\[[ xX]\]\s/.test(line);
+  states.ul = !states.task && /^\s*[-*]\s/.test(line);
+  states.ol = /^\s*\d+[.)]\s/.test(line);
+  states.quote = /^>\s?/.test(line);
+  return states;
+}
+
 export function renderMarkdown(source) {
   const lines = String(source ?? '').split('\n');
   const html = [];

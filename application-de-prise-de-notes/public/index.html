@@ -58,7 +58,6 @@
 
       <main>
         <section id="authView" class="auth">
-          <div class="auth-lang"><label><span data-i18n="app.language">Langue</span><select id="authLanguageSelect" aria-label="Langue" data-i18n-aria-label="app.language"><option value="fr">Français</option><option value="en">English</option></select></label></div>
           <div class="auth-brand">
             <svg class="fedora-logo" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
               <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
@@ -85,6 +84,10 @@
             <button id="toggleReset" class="link" type="button">Mot de passe oublié ?</button>
             <button id="toggleRecovery" class="link hidden" type="button" data-i18n="auth.useRecovery">Utiliser mon code de récupération</button>
           </div>
+          <div class="segmented auth-lang-seg" id="authLangSeg" role="group" aria-label="Langue" data-i18n-aria-label="app.language">
+            <button type="button" data-lang="fr">Français</button>
+            <button type="button" data-lang="en">English</button>
+          </div>
         </section>
 
         <section id="recoveryView" class="auth hidden">
@@ -97,12 +100,12 @@
 
         <div id="appViews" class="hidden">
           <section id="view-notes" class="view">
+            <p class="view-subtitle muted" id="notesSubtitle"></p>
             <div class="search-row">
               <input id="search" type="search" data-i18n-placeholder="notes.searchPlaceholder" placeholder="Rechercher une note" data-i18n-aria-label="notes.searchPlaceholder" aria-label="Rechercher">
             </div>
             <p class="search-hint muted" data-i18n="notes.searchHint">Recherche insensible aux accents.</p>
             <div id="tagFilters" class="chips tag-filters" aria-label="Filtrer par étiquette" data-i18n-aria-label="notes.filterByTag"></div>
-            <h2 class="section-title" data-i18n="notes.mine">Mes notes</h2>
             <div id="mine" class="grid"></div>
             <p id="mineEmpty" class="empty hidden" data-i18n="notes.mineEmpty">Aucune note pour le moment.</p>
             <h2 class="section-title" data-i18n="notes.sharedWithMe">Partagées avec moi</h2>
@@ -120,7 +123,6 @@
           </section>
 
           <section id="view-trash" class="view hidden">
-            <h2 class="section-title" data-i18n="trash.title">Corbeille</h2>
             <p class="muted" data-i18n="trash.intro">Les notes supprimées sont conservées 30 jours, puis effacées définitivement.</p>
             <div id="trash" class="grid"></div>
             <p id="trashEmpty" class="empty hidden" data-i18n="trash.empty">La corbeille est vide.</p>
@@ -231,6 +233,81 @@
             <p id="settingsError" class="error" role="alert"></p>
             <p id="settingsOk" class="ok" role="status"></p>
           </section>
+
+          <section id="view-editor" class="view hidden">
+            <div class="editor-head">
+              <button id="backEditor" class="icon-btn" type="button" data-i18n-aria-label="editor.back" aria-label="Retour">←</button>
+              <span id="saveStatus" class="save-status muted" role="status" aria-live="polite"></span>
+              <span class="spacer"></span>
+              <button id="historyBtn" class="btn small" type="button" data-i18n="editor.historyBtn">Historique</button>
+              <button id="exportNoteBtn" class="btn small" type="button" data-i18n="editor.exportBtn">Exporter</button>
+              <button id="shareBtn" class="btn small primary" type="button" data-i18n="editor.shareBtn">Partager</button>
+            </div>
+            <form id="editorForm">
+              <div class="editor-card">
+                <p id="editorMeta" class="muted editor-meta-line"></p>
+                <textarea id="noteTitle" rows="1" maxlength="200" data-i18n-placeholder="editor.titlePlaceholder" placeholder="Titre" data-i18n-aria-label="editor.titlePlaceholder" aria-label="Titre"></textarea>
+                <div id="mdToolbar" class="md-toolbar" role="toolbar" aria-label="Barre d’outils Markdown" data-i18n-aria-label="editor.mdToolbarLabel">
+                  <span class="md-label" aria-hidden="true" data-i18n="editor.mdLabel">MARKDOWN</span>
+                  <button type="button" class="md-btn" data-md="bold" title="Gras" data-i18n-title="editor.mdBold" aria-label="Gras" data-i18n-aria-label="editor.mdBold"><b>B</b></button>
+                  <button type="button" class="md-btn" data-md="italic" title="Italique" data-i18n-title="editor.mdItalic" aria-label="Italique" data-i18n-aria-label="editor.mdItalic"><i>I</i></button>
+                  <button type="button" class="md-btn" data-md="strike" title="Barré" data-i18n-title="editor.mdStrike" aria-label="Barré" data-i18n-aria-label="editor.mdStrike"><s>S</s></button>
+                  <span class="md-sep" aria-hidden="true"></span>
+                  <button type="button" class="md-btn" data-md="h1" title="Titre 1" data-i18n-title="editor.mdH1" aria-label="Titre 1" data-i18n-aria-label="editor.mdH1">H1</button>
+                  <button type="button" class="md-btn" data-md="h2" title="Titre 2" data-i18n-title="editor.mdH2" aria-label="Titre 2" data-i18n-aria-label="editor.mdH2">H2</button>
+                  <button type="button" class="md-btn" data-md="h3" title="Titre 3" data-i18n-title="editor.mdH3" aria-label="Titre 3" data-i18n-aria-label="editor.mdH3">H3</button>
+                  <span class="md-sep" aria-hidden="true"></span>
+                  <button type="button" class="md-btn" data-md="ul" title="Liste à puces" data-i18n-title="editor.mdUl" aria-label="Liste à puces" data-i18n-aria-label="editor.mdUl">• ≡</button>
+                  <button type="button" class="md-btn" data-md="ol" title="Liste numérotée" data-i18n-title="editor.mdOl" aria-label="Liste numérotée" data-i18n-aria-label="editor.mdOl">1. ≡</button>
+                  <button type="button" class="md-btn" data-md="task" title="Liste de tâches" data-i18n-title="editor.mdTask" aria-label="Liste de tâches" data-i18n-aria-label="editor.mdTask">☑</button>
+                  <span class="md-sep" aria-hidden="true"></span>
+                  <button type="button" class="md-btn" data-md="link" title="Lien" data-i18n-title="editor.mdLink" aria-label="Lien" data-i18n-aria-label="editor.mdLink">🔗</button>
+                  <button type="button" class="md-btn" data-md="code" title="Code en ligne" data-i18n-title="editor.mdCode" aria-label="Code en ligne" data-i18n-aria-label="editor.mdCode">&lt;/&gt;</button>
+                  <button type="button" class="md-btn" data-md="codeblock" title="Bloc de code" data-i18n-title="editor.mdCodeblock" aria-label="Bloc de code" data-i18n-aria-label="editor.mdCodeblock">{ }</button>
+                  <button type="button" class="md-btn" data-md="quote" title="Citation" data-i18n-title="editor.mdQuote" aria-label="Citation" data-i18n-aria-label="editor.mdQuote">❝</button>
+                  <button type="button" class="md-btn" data-md="hr" title="Séparateur" data-i18n-title="editor.mdHr" aria-label="Séparateur" data-i18n-aria-label="editor.mdHr">—</button>
+                </div>
+                <textarea id="noteBody" rows="12" maxlength="50000" data-i18n-placeholder="editor.bodyPlaceholder" placeholder="Écrivez votre note… (Markdown léger accepté : **gras**, # titre, - [ ] tâche)"></textarea>
+                <div class="editor-meta muted"><span id="wordCount"></span><span id="lastSaved"></span></div>
+                <div class="preview-box">
+                  <div class="segmented" id="modeSeg" role="group" aria-label="Mode d’édition" data-i18n-aria-label="editor.modeLabel">
+                    <button id="modeEditBtn" type="button" data-i18n="editor.modeEdit" aria-pressed="true">Édition</button>
+                    <button id="modePreviewBtn" type="button" data-i18n="editor.modePreview" aria-pressed="false">Aperçu</button>
+                  </div>
+                  <div id="notePreview" class="md-preview hidden" aria-label="Aperçu Markdown" data-i18n-aria-label="editor.previewLabel"></div>
+                </div>
+                <div id="historyBox" class="history-box hidden">
+                  <h3 data-i18n="editor.history">Historique des versions</h3>
+                  <div id="versionList" class="version-list"></div>
+                </div>
+                <div class="tags-box">
+                  <h3 data-i18n="editor.tags">Étiquettes</h3>
+                  <div id="noteTags" class="chips"></div>
+                  <div class="share-add">
+                    <input id="tagInput" maxlength="30" data-i18n-placeholder="editor.newTagPlaceholder" placeholder="Nouvelle étiquette">
+                    <button id="addTagBtn" class="btn" type="button" data-i18n="editor.addTag">Ajouter</button>
+                  </div>
+                </div>
+                <div id="shareBox" class="share-box hidden">
+                  <h3 data-i18n="editor.share">Partage</h3>
+                  <p class="share-mode-text" data-i18n="editor.shareAddPerson">Nom d’utilisateur ou adresse e-mail complète</p>
+                  <div id="sharedWith" class="chips"></div>
+                  <div class="share-search">
+                    <input id="shareUsername" type="search" autocomplete="off" data-i18n-placeholder="editor.searchUserPlaceholder" placeholder="Rechercher un utilisateur à ajouter…">
+                    <div id="shareResults" class="share-results" aria-live="polite"></div>
+                  </div>
+                </div>
+                <p id="editorError" class="error" role="alert"></p>
+                <div class="dialog-actions">
+                  <button id="deleteNoteBtn" class="btn danger hidden" type="button" data-i18n="editor.trash">Mettre à la corbeille</button>
+                  <button id="leaveShareBtn" class="btn danger hidden" type="button" data-i18n="editor.leaveShare">Quitter le partage</button>
+                  <span class="spacer"></span>
+                  <button id="pinNoteBtn" class="btn ghost hidden" type="button">Épingler</button>
+                  <button class="btn primary" type="submit" data-i18n="editor.save">Enregistrer</button>
+                </div>
+              </div>
+            </form>
+          </section>
         </div>
       </main>
     </div>
@@ -260,74 +337,10 @@
 
     <button id="fab" class="fab fab-floating" type="button" data-i18n-aria-label="notes.new" aria-label="Nouvelle note">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      <span class="fab-label" data-i18n="notes.new">＋ Nouvelle note</span>
+      <span class="fab-label" data-i18n="notes.new">Nouvelle note</span>
     </button>
   </div>
 
-  <dialog id="editor" class="glass-dialog">
-    <form id="editorForm" method="dialog">
-      <div class="dialog-head">
-        <h2 id="editorTitle">Nouvelle note</h2>
-        <button id="closeEditor" class="icon-btn" type="button" data-i18n-aria-label="editor.close" aria-label="Fermer">×</button>
-      </div>
-      <textarea id="noteTitle" rows="1" maxlength="200" data-i18n-placeholder="editor.titlePlaceholder" placeholder="Titre" data-i18n-aria-label="editor.titlePlaceholder" aria-label="Titre"></textarea>
-      <div id="mdToolbar" class="md-toolbar" role="toolbar" aria-label="Barre d’outils Markdown" data-i18n-aria-label="editor.mdToolbarLabel">
-        <button type="button" class="md-btn" data-md="bold" title="Gras" data-i18n-title="editor.mdBold" aria-label="Gras" data-i18n-aria-label="editor.mdBold"><b>B</b></button>
-        <button type="button" class="md-btn" data-md="italic" title="Italique" data-i18n-title="editor.mdItalic" aria-label="Italique" data-i18n-aria-label="editor.mdItalic"><i>I</i></button>
-        <button type="button" class="md-btn" data-md="strike" title="Barré" data-i18n-title="editor.mdStrike" aria-label="Barré" data-i18n-aria-label="editor.mdStrike"><s>S</s></button>
-        <span class="md-sep" aria-hidden="true"></span>
-        <button type="button" class="md-btn" data-md="h1" title="Titre 1" data-i18n-title="editor.mdH1" aria-label="Titre 1" data-i18n-aria-label="editor.mdH1">H1</button>
-        <button type="button" class="md-btn" data-md="h2" title="Titre 2" data-i18n-title="editor.mdH2" aria-label="Titre 2" data-i18n-aria-label="editor.mdH2">H2</button>
-        <button type="button" class="md-btn" data-md="h3" title="Titre 3" data-i18n-title="editor.mdH3" aria-label="Titre 3" data-i18n-aria-label="editor.mdH3">H3</button>
-        <span class="md-sep" aria-hidden="true"></span>
-        <button type="button" class="md-btn" data-md="ul" title="Liste à puces" data-i18n-title="editor.mdUl" aria-label="Liste à puces" data-i18n-aria-label="editor.mdUl">• ≡</button>
-        <button type="button" class="md-btn" data-md="ol" title="Liste numérotée" data-i18n-title="editor.mdOl" aria-label="Liste numérotée" data-i18n-aria-label="editor.mdOl">1. ≡</button>
-        <button type="button" class="md-btn" data-md="task" title="Liste de tâches" data-i18n-title="editor.mdTask" aria-label="Liste de tâches" data-i18n-aria-label="editor.mdTask">☑</button>
-        <span class="md-sep" aria-hidden="true"></span>
-        <button type="button" class="md-btn" data-md="link" title="Lien" data-i18n-title="editor.mdLink" aria-label="Lien" data-i18n-aria-label="editor.mdLink">🔗</button>
-        <button type="button" class="md-btn" data-md="code" title="Code en ligne" data-i18n-title="editor.mdCode" aria-label="Code en ligne" data-i18n-aria-label="editor.mdCode">&lt;/&gt;</button>
-        <button type="button" class="md-btn" data-md="codeblock" title="Bloc de code" data-i18n-title="editor.mdCodeblock" aria-label="Bloc de code" data-i18n-aria-label="editor.mdCodeblock">{ }</button>
-        <button type="button" class="md-btn" data-md="quote" title="Citation" data-i18n-title="editor.mdQuote" aria-label="Citation" data-i18n-aria-label="editor.mdQuote">❝</button>
-        <button type="button" class="md-btn" data-md="hr" title="Séparateur" data-i18n-title="editor.mdHr" aria-label="Séparateur" data-i18n-aria-label="editor.mdHr">—</button>
-      </div>
-      <textarea id="noteBody" rows="12" maxlength="50000" data-i18n-placeholder="editor.bodyPlaceholder" placeholder="Écrivez votre note… (Markdown léger accepté : **gras**, # titre, - [ ] tâche)"></textarea>
-      <div class="editor-meta muted"><span id="wordCount"></span><span id="lastSaved"></span></div>
-      <div class="preview-box">
-        <button id="previewBtn" class="btn ghost small" type="button" data-i18n="editor.previewShow">Aperçu Markdown</button>
-        <div id="notePreview" class="md-preview hidden" aria-label="Aperçu Markdown" data-i18n-aria-label="editor.previewLabel"></div>
-      </div>
-      <div id="historyBox" class="history-box hidden">
-        <h3 data-i18n="editor.history">Historique des versions</h3>
-        <div id="versionList" class="version-list"></div>
-      </div>
-      <div class="tags-box">
-        <h3 data-i18n="editor.tags">Étiquettes</h3>
-        <div id="noteTags" class="chips"></div>
-        <div class="share-add">
-          <input id="tagInput" maxlength="30" data-i18n-placeholder="editor.newTagPlaceholder" placeholder="Nouvelle étiquette">
-          <button id="addTagBtn" class="btn" type="button" data-i18n="editor.addTag">Ajouter</button>
-        </div>
-      </div>
-      <p id="saveStatus" class="save-status muted" role="status" aria-live="polite"></p>
-      <div id="shareBox" class="share-box hidden">
-        <h3 data-i18n="editor.share">Partage</h3>
-        <p class="share-mode-text" data-i18n="editor.shareAddPerson">Nom d’utilisateur ou adresse e-mail complète</p>
-        <div id="sharedWith" class="chips"></div>
-        <div class="share-search">
-          <input id="shareUsername" type="search" autocomplete="off" data-i18n-placeholder="editor.searchUserPlaceholder" placeholder="Rechercher un utilisateur à ajouter…">
-          <div id="shareResults" class="share-results" aria-live="polite"></div>
-        </div>
-      </div>
-      <p id="editorError" class="error" role="alert"></p>
-      <div class="dialog-actions">
-        <button id="deleteNoteBtn" class="btn danger hidden" type="button" data-i18n="editor.trash">Mettre à la corbeille</button>
-        <button id="leaveShareBtn" class="btn danger hidden" type="button" data-i18n="editor.leaveShare">Quitter le partage</button>
-        <span class="spacer"></span>
-        <button id="pinNoteBtn" class="btn ghost hidden" type="button">Épingler</button>
-        <button class="btn primary" type="submit" data-i18n="editor.save">Enregistrer</button>
-      </div>
-    </form>
-  </dialog>
   <script src="/app.js" type="module"></script>
 </body>
 </html>

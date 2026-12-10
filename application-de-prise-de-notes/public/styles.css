@@ -141,27 +141,35 @@ h2, h3 { margin-top: 0; }
 .rail-nav.active .rail-pill { background: var(--secondary-container); }
 .rail-spacer { flex: 1; }
 .rail .avatar { margin-top: auto; }
-.avatar { width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer;
+.avatar { display: inline-flex; align-items: center; justify-content: center; flex: none; line-height: 1;
+  width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer;
   background: var(--primary); color: var(--on-primary); font: inherit; font-weight: 800; }
 .nav-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; height: 80px;
   display: flex; background: var(--surface-container); box-shadow: var(--shadow); }
 .nav-bar .rail-nav { flex: 1; justify-content: center; border-radius: 0; }
 /* FAB « Nouvelle note » : dans le rail sur bureau, flottant en bas
-   à droite sur mobile — dans les deux cas, uniquement sur la vue
-   Notes (classe fab-on sur .app-shell). */
+   à droite sur mobile — global, sur tous les écrans de l’appli
+   connectée, comme dans la maquette. */
 .fab { display: none; align-items: center; gap: 8px;
   border: 0; border-radius: 16px; padding: 16px 20px; cursor: pointer; font: inherit; font-weight: 700;
-  background: var(--primary-container); color: var(--on-primary-container); box-shadow: var(--shadow-lg); }
+  background: var(--primary-container); color: var(--on-primary-container); box-shadow: var(--shadow-lg);
+  transition: transform .2s ease, opacity .2s ease; }
 .fab svg { width: 22px; height: 22px; }
-.app-shell.authed.fab-on .fab-floating { display: inline-flex; position: fixed; right: 20px; bottom: 100px; z-index: 41; }
+/* Le FAB flottant se replie quand on fait défiler vers le bas, pour
+   ne jamais recouvrir le contenu en cours de lecture. */
+.fab-floating.fab-hidden { transform: translateY(140%); opacity: 0; pointer-events: none; }
+.app-shell.authed .fab-floating { display: inline-flex; position: fixed; right: 20px; bottom: 100px; z-index: 41; }
 @media (min-width: 761px) {
-  .app-shell.authed.fab-on .fab-floating { display: none; }
-  .app-shell.authed.fab-on .rail-fab { display: inline-flex; position: static; box-shadow: none; padding: 0; width: 56px; height: 56px; justify-content: center; margin-bottom: 12px; }
+  .app-shell.authed .fab-floating { display: none; }
+  .app-shell.authed .rail-fab { display: inline-flex; position: static; box-shadow: none; padding: 0; width: 56px; height: 56px; justify-content: center; margin-bottom: 12px; }
   .rail-fab .fab-label { display: none; }
 }
 
 /* Barre haute. */
-.topbar { display: flex; align-items: center; gap: 16px; padding: 20px 4px 8px; }
+.topbar { display: flex; align-items: center; gap: 16px; padding: 20px 4px 8px; flex-wrap: wrap; }
+/* Écran de connexion (maquette) : pas de barre haute, juste la carte
+   centrée avec son sélecteur de langue segmenté en bas. */
+.app-shell:not(.authed) .topbar { display: none; }
 .brand-lockup { display: flex; align-items: center; gap: 12px; }
 .fedora-logo { width: 64px; height: auto; display: block; }
 .topbar .spacer { flex: 1; }
@@ -180,7 +188,7 @@ h2, h3 { margin-top: 0; }
 .auth-wordmark { margin: 10px 0 2px; font-size: clamp(2.6rem, 9vw, 3.6rem); font-weight: 850; letter-spacing: -.045em; line-height: 1; }
 .auth-tagline { margin: 4px 0 0; color: var(--on-surface-variant); letter-spacing: .04em; }
 .auth h2, #authIntro { text-align: center; }
-.auth-lang { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.auth-lang-seg { display: flex; justify-content: center; margin-top: 22px; }
 form { display: grid; gap: 16px; }
 label { display: grid; gap: 7px; font-weight: 650; }
 input, textarea, select { width: 100%; border: 1px solid var(--outline); border-radius: 12px; padding: 13px 15px;
@@ -211,6 +219,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 /* Vues : liste, recherche, filtres, cartes. */
 .view-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 16px; }
 .view-head h2 { margin: 0; flex: 1; }
+.view-subtitle { margin: 14px 2px 0; font-size: .95rem; }
 .search-row { display: flex; gap: 12px; margin: 16px 0; }
 .search-row input { flex: 1; border-radius: 999px; padding-left: 20px; }
 .search-hint { margin: -6px 0 16px; font-size: .85rem; }
@@ -247,14 +256,21 @@ dialog::backdrop { background: var(--scrim); }
   .dialog-actions { flex-wrap: wrap; }
 }
 
-/* Éditeur. */
+/* Éditeur : page dédiée (maquette), pas une modale. */
+.editor-head { display: flex; align-items: center; gap: 8px; margin: 12px 0 16px; flex-wrap: wrap; }
+.editor-head .save-status { min-height: 1.2em; }
+.editor-card { background: var(--surface-container); border-radius: 20px; padding: 24px; box-shadow: var(--shadow); }
+.editor-meta-line { margin: 0 0 8px; font-size: .9rem; }
 #noteTitle { font-size: 1.35rem; font-weight: 700; border: 0; background: none; padding: 6px 2px; resize: none; overflow: hidden; }
 #noteTitle:focus { box-shadow: none; border-bottom: 2px solid var(--primary); border-radius: 0; }
-.md-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; position: sticky; top: 0; z-index: 5;
-  background: var(--surface-container-high); padding: 6px 0; }
-.md-toolbar .md-btn { border: 1px solid var(--outline-variant); border-radius: 10px; padding: 6px 10px;
-  color: var(--on-surface); background: var(--surface-container); cursor: pointer; font: inherit; font-weight: 700; }
+.md-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; position: sticky; top: 0; z-index: 5;
+  background: var(--surface-container); border: 1px solid var(--outline-variant); border-radius: 16px; padding: 8px; }
+.md-toolbar .md-label { font-size: .72rem; font-weight: 800; letter-spacing: .14em; color: var(--on-surface-variant);
+  margin: 0 6px 0 4px; }
+.md-toolbar .md-btn { border: 1px solid transparent; border-radius: 8px; padding: 6px 10px;
+  color: var(--on-surface); background: var(--surface-container-high); cursor: pointer; font: inherit; font-weight: 700; }
 .md-toolbar .md-btn:hover { background: var(--surface-container-highest); }
+.md-toolbar .md-btn[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
 .md-toolbar .md-sep { width: 1px; background: var(--outline-variant); margin: 4px 2px; }
 .preview-box { display: grid; gap: 10px; justify-items: start; }
 .md-preview { width: 100%; padding: 16px 20px; border-radius: 16px; background: var(--surface-container);
@@ -295,13 +311,14 @@ dialog::backdrop { background: var(--scrim); }
 .settings-card .btn { margin-top: 4px; }
 .profile-row { display: flex; align-items: center; gap: 14px; }
 .profile-row .avatar { width: 48px; height: 48px; font-size: 1.3rem; }
-.color-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
-.color-swatch { display: flex; align-items: center; gap: 10px; border-radius: 14px; padding: 10px 12px; cursor: pointer;
+.color-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 14px; }
+.color-swatch { display: flex; align-items: center; gap: 12px; border-radius: 14px; padding: 10px 12px; cursor: pointer;
   border: 1px solid var(--outline-variant); background: var(--surface-container-high); color: var(--on-surface);
   font: inherit; text-align: left; }
 .color-swatch .swatch-dot { width: 28px; height: 28px; flex: none; border-radius: 50%; }
-.color-swatch .swatch-name { font-weight: 650; font-size: .92rem; }
-.color-swatch .swatch-pastel { font-size: .72rem; color: var(--on-surface-variant); }
+.color-swatch .swatch-text { display: grid; gap: 1px; min-width: 0; }
+.color-swatch .swatch-name { font-weight: 650; font-size: .92rem; white-space: nowrap; }
+.color-swatch .swatch-sub { font-size: .75rem; color: var(--on-surface-variant); min-height: 1em; }
 .color-swatch[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
 .swatch-bordeaux { background: #904a57; } .swatch-violet { background: #6750a4; }
 .swatch-bleu { background: #0b57d0; } .swatch-vert { background: #386a20; }
@@ -363,7 +380,19 @@ td.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .email-suggest button:hover, .email-suggest button.active { background: var(--surface-container-highest); }
 
 /* Identité Notave : fedora noir à ruban bordeaux. */
-.auth::before { content: ""; display: block; height: 5px; margin: -32px -32px 24px; border-radius: 28px 28px 0 0;
-  background: linear-gradient(90deg, transparent, var(--primary), var(--primary-container), var(--primary), transparent); }
 .eyebrow { margin: 0 0 4px; text-transform: uppercase; letter-spacing: .18em; font-size: .75rem; color: var(--primary); font-weight: 750; }
-@media (max-width: 640px) { .fedora-logo { width: 52px; } .brand-lockup { gap: 10px; } .auth { padding: 24px; } }
+/* Page admin : même barre haute que l’appli (marque + puce FR/EN),
+   avec retour à la ligne sur mobile pour ne rien couper. */
+.admin-topbar .session { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .fedora-logo { width: 52px; }
+  .brand-lockup { gap: 10px; }
+  /* Connexion : tout tient dans le premier écran sur mobile. */
+  .auth { padding: 24px; margin: 16px auto; }
+  .auth-brand { margin: 4px 0 16px; }
+  .auth-brand .fedora-logo { width: 84px; }
+  .auth-wordmark { font-size: 2.4rem; }
+  .auth-lang-seg { margin-top: 16px; }
+  .editor-card { padding: 18px; }
+  .editor-head .btn { padding: 9px 13px; }
+}

@@ -8,19 +8,30 @@ import {
   applyStaticI18n, getLanguage, localeFor, setLanguage as setI18nLanguage,
   storeLanguage, storedLanguage, t,
 } from '/i18n.js';
+import {
+  DEFAULT_COLOR, applyColor, applyTheme, hasStoredColor, storedColor, storedTheme,
+} from '/theme.js';
+
+// Couleur et thème : mêmes choix que dans l’appli (stockage local,
+// puis couleur du compte une fois connecté) — la page admin partage
+// la palette du reste de l’application.
+applyColor(storedColor());
+applyTheme(storedTheme());
 
 const $ = (id) => document.getElementById(id);
 let users = [];
 let me = null;
 
 // Langue : localStorage avant connexion, puis langue du compte en base.
-// Aligne la valeur affichée de chaque sélecteur de langue sur la langue
-// appliquée : sans ça, au chargement, les textes suivent la langue
-// stockée mais le sélecteur affiche la première option (« Français »).
+// Aligne chaque contrôle de langue sur la langue appliquée : puce FR
+// en haut à droite et segment de l’écran de connexion. Sans ça, au
+// chargement, les textes suivent la langue stockée mais les contrôles
+// affichent la première option.
 function syncLanguageSelects(lang) {
-  for (const id of ['languageSelect', 'authLanguageSelect']) {
-    const el = $(id);
-    if (el) el.value = lang;
+  const chip = $('adminLangChipLabel');
+  if (chip) chip.textContent = lang === 'en' ? 'EN' : 'FR';
+  for (const btn of document.querySelectorAll('#adminAuthLangSeg [data-lang]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.lang === lang));
   }
 }
 
@@ -34,15 +45,16 @@ async function applyLanguage(lang, { save = true } = {}) {
     try { await api('/api/auth/language', { method: 'POST', body: JSON.stringify({ language: next }) }); } catch { /* le choix local reste appliqué */ }
   }
 }
-function bindLanguageSelect(id) {
-  const el = $(id);
-  if (el) el.addEventListener('change', () => { applyLanguage(el.value).catch(() => {}); });
-}
+$('adminLangChip').addEventListener('click', () => {
+  applyLanguage(getLanguage() === 'fr' ? 'en' : 'fr').catch(() => {});
+});
+$('adminAuthLangSeg').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-lang]');
+  if (btn) applyLanguage(btn.dataset.lang).catch(() => {});
+});
 setI18nLanguage(storedLanguage());
 applyStaticI18n();
 syncLanguageSelects(getLanguage());
-bindLanguageSelect('languageSelect');
-bindLanguageSelect('authLanguageSelect');
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -211,6 +223,15 @@ async function init() {
   $('sessionBox').classList.remove('hidden');
   $('currentUser').textContent = me.username;
   if (me.language) await applyLanguage(me.language, { save: false });
+  // Même règle que dans l’appli pour la couleur : choix local
+  // explicite prioritaire, sinon couleur du compte.
+  if (hasStoredColor()) {
+    if (storedColor() !== me.color) {
+      try { await api('/api/auth/color', { method: 'POST', body: JSON.stringify({ color: storedColor() }) }); } catch { /* le choix local reste appliqué */ }
+    }
+  } else if (me.color && me.color !== DEFAULT_COLOR) {
+    applyColor(me.color);
+  }
   if (me.role !== 'admin') { show('forbiddenView'); return; }
   show('adminView');
   await loadUsers();

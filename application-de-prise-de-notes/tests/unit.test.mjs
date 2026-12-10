@@ -144,7 +144,7 @@ test('e-mail de reset : salutation sans username', () => {
 
 import { resolveHost } from '../src/config.js';
 import { foldText, matchesSearch, normalizeTag, cleanNote, buildExport } from '../src/notes.js';
-import { renderMarkdown, applyMarkdownAction } from '../public/markdown.js';
+import { renderMarkdown, applyMarkdownAction, markdownActionStates } from '../public/markdown.js';
 import {
   SUPPORTED_COLORS as SERVER_COLORS, COLOR_HEX as SERVER_HEX,
   DEFAULT_COLOR as SERVER_DEFAULT_COLOR, normalizeColor, userColor,
@@ -357,7 +357,7 @@ test('i18n front : parité des clés fr/en, aucune clé manquante', () => {
     'admin.colNotes', 'admin.colActions', 'admin.roleAdmin',
     'color.violet', 'color.orange', 'color.turquoise', 'color.indigo',
     'color.pastel', 'nav.notes', 'nav.admin', 'settings.sessions',
-    'settings.themeAuto', 'editor.mdCodeText', 'editor.mdLinkUrl',
+    'settings.themeAuto', 'editor.mdCodeText', 'editor.mdLinkUrl', 'editor.mdLabel',
   ]);
   for (const key of frKeys) {
     if (!identicalAllowed.has(key)) assert.notEqual(FRONT_STRINGS.en[key], FRONT_STRINGS.fr[key], key);
@@ -390,7 +390,30 @@ test('i18n front : toutes les clés utilisées dans le HTML existent', () => {
         assert.ok(key in FRONT_STRINGS.en, `${file}: clé en manquante ${key}`);
       }
     }
-    assert.match(html, /id="(auth)?[Ll]anguageSelect"/);
+    assert.match(html, /id="(authLangSeg|adminAuthLangSeg|adminLangChip)"/);
+  }
+});
+
+// Alignement maquette : libellé du FAB sans double « + », texte de
+// corbeille vide repris de la maquette, mention de la couleur par
+// défaut et nouvelles clés de l’éditeur en page dédiée.
+test('i18n : alignement maquette (FAB, corbeille vide, éditeur)', () => {
+  assert.equal(FRONT_STRINGS.fr['notes.new'], 'Nouvelle note');
+  assert.equal(FRONT_STRINGS.en['notes.new'], 'New note');
+  assert.doesNotMatch(FRONT_STRINGS.fr['notes.new'], /＋/);
+  assert.match(FRONT_STRINGS.fr['trash.empty'], /pendant 30 jours/);
+  assert.match(FRONT_STRINGS.en['trash.empty'], /30 days/);
+  assert.ok('color.defaultNote' in FRONT_STRINGS.fr);
+  assert.ok('color.defaultNote' in FRONT_STRINGS.en);
+  assert.ok('notes.subtitle' in FRONT_STRINGS.fr);
+  assert.ok('notes.subtitle' in FRONT_STRINGS.en);
+  for (const key of [
+    'editor.back', 'editor.historyBtn', 'editor.exportBtn', 'editor.shareBtn',
+    'editor.noHistory', 'editor.exported', 'editor.mdLabel',
+    'editor.modeEdit', 'editor.modePreview', 'editor.modifiedOn',
+  ]) {
+    assert.ok(key in FRONT_STRINGS.fr, `clé fr manquante: ${key}`);
+    assert.ok(key in FRONT_STRINGS.en, `clé en manquante: ${key}`);
   }
 });
 
@@ -594,15 +617,17 @@ test('i18n : tous les liens de l’écran d’authentification sont traduits', (
 test('i18n : les sélecteurs de langue affichent la langue appliquée au chargement', () => {
   // Régression prod du 2026-12-09 : après une déconnexion depuis
   // /admin, l’écran de connexion affichait ses textes en anglais
-  // (langue stockée) mais le sélecteur sur « Français » : les textes
+  // (langue stockée) mais le contrôle sur « Français » : les textes
   // étaient appliqués depuis la langue stockée, sans jamais aligner
-  // la valeur du <select>, qui restait sur sa première option.
+  // le contrôle, qui restait sur sa première option. Depuis la refonte
+  // Material 3, les contrôles sont des segments FR/EN (plus de
+  // <select>) : l’alignement se fait via aria-pressed.
   const root = path.dirname(fileURLToPath(import.meta.url));
   for (const file of ['../public/app.js', '../public/admin.js']) {
     const source = readFileSync(path.join(root, file), 'utf8');
     const helper = source.indexOf('function syncLanguageSelects');
     assert.ok(helper !== -1, `${file}: helper syncLanguageSelects introuvable`);
-    assert.ok(source.slice(helper, helper + 400).includes('el.value = lang'), `${file}: syncLanguageSelects doit affecter el.value`);
+    assert.ok(source.slice(helper, helper + 600).includes('aria-pressed'), `${file}: syncLanguageSelects doit aligner aria-pressed`);
     // L’alignement doit avoir lieu au chargement, pas seulement dans
     // applyLanguage (appelée uniquement sur changement ou connexion).
     assert.ok(source.includes('syncLanguageSelects(getLanguage())'), `${file}: syncLanguageSelects(getLanguage()) doit être appelé à l’initialisation`);
@@ -661,6 +686,39 @@ test('couleur : variables CSS définies pour chaque couleur, bordeaux par défau
   assert.doesNotMatch(withoutVars, /#904a57|#7a1f35|#fff8f7|#1a1113/);
   // Pas de coche sur les cases de couleur (la sélection se voit par le fond).
   assert.doesNotMatch(css, /\.swatch[^{]*::after/);
+});
+
+test('alignement maquette : CSS sans reste de l’ancien design, FAB global, avatar centré', () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const css = readFileSync(path.join(root, '../public/styles.css'), 'utf8');
+  // Plus aucun dégradé aurora ni bande de l’ancien design.
+  assert.doesNotMatch(css, /linear-gradient/);
+  assert.doesNotMatch(css, /\.auth::before/);
+  assert.doesNotMatch(css, /aurora/);
+  // Avatar centré (la lettre ne déborde plus du cercle).
+  assert.match(css, /\.avatar\s*\{[^}]*display:\s*inline-flex/);
+  assert.match(css, /\.avatar\s*\{[^}]*align-items:\s*center/);
+  assert.match(css, /\.avatar\s*\{[^}]*justify-content:\s*center/);
+  // Barre haute masquée sur l’écran de connexion (maquette).
+  assert.match(css, /\.app-shell:not\(\.authed\)\s*\.topbar/);
+  // FAB global : plus de classe fab-on, repli au défilement.
+  assert.doesNotMatch(css, /fab-on/);
+  assert.match(css, /\.app-shell\.authed\s*\.fab-floating/);
+  assert.match(css, /\.fab-floating\.fab-hidden/);
+  // Pastilles de couleur : pastille + nom sur une ligne, mention en
+  // seconde ligne, sans coche.
+  assert.match(css, /\.swatch-name\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(css, /\.swatch-sub/);
+  assert.doesNotMatch(css, /\.swatch-pastel/);
+  // Barre Markdown : conteneur bordé, libellé, état actif visible.
+  assert.match(css, /\.md-toolbar\s*\{[^}]*border:/);
+  assert.match(css, /\.md-label/);
+  assert.match(css, /\.md-btn\[aria-pressed="true"\]/);
+  // Éditeur en page dédiée : en-tête et carte.
+  assert.match(css, /\.editor-head/);
+  assert.match(css, /\.editor-card/);
+  assert.match(css, /\.view-subtitle/);
+  assert.match(css, /\.auth-lang-seg/);
 });
 
 test('domaines e-mail : liste exacte du prototype, suggestions et complétion', () => {
@@ -761,6 +819,43 @@ test('barre Markdown : lien (trois cas), bloc de code et séparateur', () => {
   assert.equal(r.text, 'Ligne\n---\n\n');
 });
 
+test('barre Markdown : état actif des boutons selon curseur et sélection', () => {
+  // Sélection enveloppée : gras actif, italique non (le gras prime).
+  let s = markdownActionStates('Bonjour **monde**', 10, 15);
+  assert.equal(s.bold, true);
+  assert.equal(s.italic, false);
+  assert.equal(s.strike, false);
+  s = markdownActionStates('Bonjour *monde*', 9, 14);
+  assert.equal(s.italic, true);
+  assert.equal(s.bold, false);
+  s = markdownActionStates('a ~~barré~~ b', 4, 9);
+  assert.equal(s.strike, true);
+  s = markdownActionStates('du `code` ici', 4, 8);
+  assert.equal(s.code, true);
+  // Curseur seul entre les marqueurs : actif aussi.
+  s = markdownActionStates('**gras**', 4, 4);
+  assert.equal(s.bold, true);
+  s = markdownActionStates('**gras**', 8, 8);
+  assert.equal(s.bold, false);
+  // Préfixes de ligne : titre, listes, tâche, citation.
+  s = markdownActionStates('## Titre\nCorps', 2, 2);
+  assert.equal(s.h2, true);
+  assert.equal(s.h1, false);
+  s = markdownActionStates('- [ ] tâche', 5, 5);
+  assert.equal(s.task, true);
+  assert.equal(s.ul, false);
+  s = markdownActionStates('- puce', 2, 2);
+  assert.equal(s.ul, true);
+  s = markdownActionStates('1. premier', 3, 3);
+  assert.equal(s.ol, true);
+  s = markdownActionStates('> citation', 3, 3);
+  assert.equal(s.quote, true);
+  s = markdownActionStates('texte brut', 3, 3);
+  assert.deepEqual(
+    Object.values(s).filter(Boolean), [],
+  );
+});
+
 test('interface : barre Markdown, couleur et autocomplétion servies', () => {
   const root = path.dirname(fileURLToPath(import.meta.url));
   const html = readFileSync(path.join(root, '../public/index.html'), 'utf8');
@@ -777,10 +872,41 @@ test('interface : barre Markdown, couleur et autocomplétion servies', () => {
   assert.match(html, /data-i18n="settings\.theme"/);
   assert.match(html, /id="langChip"/);
   assert.doesNotMatch(html, /datalist/);
+  // Alignement maquette : éditeur en page dédiée (pas une modale),
+  // bascule Édition/Aperçu, en-tête avec retour et actions, segment
+  // de langue en bas de la carte de connexion (pas de sélecteur natif).
+  assert.match(html, /id="view-editor"/);
+  assert.doesNotMatch(html, /<dialog id="editor"/);
+  assert.match(html, /id="modeSeg"/);
+  assert.match(html, /id="backEditor"/);
+  assert.match(html, /id="historyBtn"/);
+  assert.match(html, /id="exportNoteBtn"/);
+  assert.match(html, /id="shareBtn"/);
+  assert.match(html, /id="authLangSeg"/);
+  assert.match(html, /id="notesSubtitle"/);
+  assert.doesNotMatch(html, /authLanguageSelect/);
+  assert.doesNotMatch(html, /<select/);
   const app = readFileSync(path.join(root, '../public/app.js'), 'utf8');
   assert.match(app, /applyMarkdownAction/);
   assert.match(app, /\/api\/auth\/color/);
   assert.match(app, /attachDomainAutocomplete/);
   assert.match(app, /renderColorSwatches/);
   assert.match(app, /editor\.shareNoEmailAccount/);
+  // FAB global (maquette) : plus de classe fab-on, repli au défilement.
+  assert.doesNotMatch(app, /fab-on/);
+  assert.match(app, /fab-hidden/);
+  assert.match(app, /closeEditorPage/);
+  assert.match(app, /updateMdToolbarState/);
+  assert.match(app, /markdownActionStates/);
+  assert.match(app, /swatch-sub/);
+  // Admin : même palette et même langue que l’appli, sans aurora.
+  const adminHtml = readFileSync(path.join(root, '../public/admin.html'), 'utf8');
+  assert.match(adminHtml, /id="adminLangChip"/);
+  assert.match(adminHtml, /id="adminAuthLangSeg"/);
+  assert.doesNotMatch(adminHtml, /aurora/);
+  assert.doesNotMatch(adminHtml, /glass/);
+  assert.doesNotMatch(adminHtml, /<select/);
+  const adminJs = readFileSync(path.join(root, '../public/admin.js'), 'utf8');
+  assert.match(adminJs, /applyColor/);
+  assert.match(adminJs, /applyTheme/);
 });

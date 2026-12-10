@@ -1091,20 +1091,26 @@ test('langue : export Markdown dans la langue du compte', async () => {
 
 test('interface : sélecteur de langue et module i18n servis', async () => {
   const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /id="authLanguageSelect"/);
+  // Un seul contrôle de langue par écran, segmenté FR/EN (maquette) :
+  // plus de sélecteur natif ni sur la connexion ni sur l’admin.
+  assert.match(html, /id="authLangSeg"/);
+  assert.doesNotMatch(html, /authLanguageSelect/);
+  assert.doesNotMatch(html, /<select/);
   // La bascule de langue de l’en-tête est une puce cliquable FR/EN
   // (refonte Material 3), plus un sélecteur dans les paramètres.
   assert.match(html, /id="langChip"/);
   assert.match(html, /id="langSeg"/);
-  assert.match(html, /<option value="en">English<\/option>/);
+  assert.match(html, /data-lang="en"/);
   const i18n = await fetch(`${base}/i18n.js`);
   assert.equal(i18n.status, 200);
   const i18nText = await i18n.text();
   assert.match(i18nText, /Sign in/);
   assert.match(i18nText, /My notes/);
   const adminHtml = await (await fetch(`${base}/admin`)).text();
-  assert.match(adminHtml, /id="languageSelect"/);
-  assert.match(adminHtml, /id="authLanguageSelect"/);
+  assert.match(adminHtml, /id="adminLangChip"/);
+  assert.match(adminHtml, /id="adminAuthLangSeg"/);
+  assert.doesNotMatch(adminHtml, /languageSelect/);
+  assert.doesNotMatch(adminHtml, /<select/);
 });
 
 test('couleur : défaut bordeaux, bascule via l’API, persistance en base', async () => {
@@ -1412,10 +1418,23 @@ test('interface : rail Material 3, puce de langue, vues Corbeille/Partagées et 
   assert.match(html, /id="sessionList"/);
   assert.match(html, /data-i18n="settings\.twofaSoon"/);
   assert.doesNotMatch(html, /id="trashBtn"/);
+  // Alignement maquette : éditeur en page dédiée (pas une modale),
+  // un seul titre par écran, sous-titre de la liste, FAB sans double +.
+  assert.match(html, /id="view-editor"/);
+  assert.doesNotMatch(html, /<dialog id="editor"/);
+  assert.match(html, /id="modeSeg"/);
+  assert.match(html, /id="backEditor"/);
+  assert.match(html, /id="notesSubtitle"/);
+  assert.doesNotMatch(html, /data-i18n="notes\.mine"/);
+  assert.doesNotMatch(html, /id="editorTitle"/);
+  assert.doesNotMatch(html, /＋/);
   const app = await (await fetch(`${base}/app.js`)).text();
   assert.match(app, /\/api\/auth\/sessions/);
   assert.match(app, /\/api\/auth\/account/);
   assert.match(app, /renderSharedView/);
+  assert.match(app, /closeEditorPage/);
+  assert.match(app, /markdownActionStates/);
+  assert.doesNotMatch(app, /fab-on/);
 
   const adminHtml = await (await fetch(`${base}/admin`)).text();
   assert.match(adminHtml, /id="statUsers"/);
