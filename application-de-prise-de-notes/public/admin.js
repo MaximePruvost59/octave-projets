@@ -220,8 +220,11 @@ async function init() {
     show('loginView');
     return;
   }
-  $('sessionBox').classList.remove('hidden');
-  $('currentUser').textContent = me.username;
+  // Coquille Material 3 (rail + barre haute) : visible une fois
+  // connecté, comme dans le reste de l’appli ; l’avatar du rail
+  // porte l’initiale de l’utilisateur et mène aux paramètres.
+  $('adminShell').classList.add('authed');
+  $('railAvatar').textContent = me.username.charAt(0).toUpperCase();
   if (me.language) await applyLanguage(me.language, { save: false });
   // Même règle que dans l’appli pour la couleur : choix local
   // explicite prioritaire, sinon couleur du compte.

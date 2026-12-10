@@ -132,9 +132,12 @@ h2, h3 { margin-top: 0; }
 }
 .rail { position: sticky; top: 0; height: 100vh; flex-direction: column; align-items: center; gap: 4px;
   width: 88px; flex: none; padding: 16px 0; background: var(--surface-container); }
-.rail-nav { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 4px 10px;
+.rail-nav { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 4px 4px;
   border: 0; background: none; color: var(--on-surface-variant); cursor: pointer; font: inherit; font-size: .72rem;
-  font-weight: 600; text-align: center; border-radius: 16px; text-decoration: none; }
+  font-weight: 600; text-align: center; border-radius: 16px; text-decoration: none; line-height: 1.25; }
+/* Libellé du rail : il tient dans la barre étroite (88 px) — « Paramètres »
+   ne déborde jamais, il se replie plutôt que de dépasser. */
+.rail-nav > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .rail-nav svg { width: 24px; height: 24px; }
 .rail-nav .rail-pill { display: flex; align-items: center; justify-content: center; width: 56px; height: 32px; border-radius: 999px; }
 .rail-nav.active { color: var(--on-secondary-container); }
@@ -142,7 +145,7 @@ h2, h3 { margin-top: 0; }
 .rail-spacer { flex: 1; }
 .rail .avatar { margin-top: auto; }
 .avatar { display: inline-flex; align-items: center; justify-content: center; flex: none; line-height: 1;
-  width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer;
+  width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer; text-decoration: none;
   background: var(--primary); color: var(--on-primary); font: inherit; font-weight: 800; }
 .nav-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; height: 80px;
   display: flex; background: var(--surface-container); box-shadow: var(--shadow); }
@@ -381,9 +384,8 @@ td.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Identité Notave : fedora noir à ruban bordeaux. */
 .eyebrow { margin: 0 0 4px; text-transform: uppercase; letter-spacing: .18em; font-size: .75rem; color: var(--primary); font-weight: 750; }
-/* Page admin : même barre haute que l’appli (marque + puce FR/EN),
-   avec retour à la ligne sur mobile pour ne rien couper. */
-.admin-topbar .session { flex-wrap: wrap; justify-content: flex-end; }
+/* Page admin : même coquille que le reste de l’appli (rail + barre
+   haute), pas d’en-tête séparée. */
 @media (max-width: 640px) {
   .fedora-logo { width: 52px; }
   .brand-lockup { gap: 10px; }

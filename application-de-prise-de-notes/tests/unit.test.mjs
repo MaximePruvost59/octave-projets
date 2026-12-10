@@ -669,6 +669,38 @@ test('couleur : normalisation, défaut bordeaux, parité front/serveur', () => {
   assert.equal(serverT('en', 'error.colorInvalid'), 'Invalid color.');
 });
 
+// Noms créatifs exacts du prototype (refonte Material 3), dans les
+// deux langues : ce sont ces noms qui s’affichent dans les paramètres.
+// Garde-fou contre un retour d’anciens noms génériques (« Bleu
+// Pétrole », « Gris Ardoise »…) dans le dictionnaire.
+test('couleur : noms créatifs exacts du prototype, fr et en', () => {
+  const expectedFr = {
+    bordeaux: 'Bordeaux Fedora', violet: 'Violet Améthyste', bleu: 'Bleu Aurora',
+    vert: 'Vert Sous-bois', orange: 'Orange Braise', turquoise: 'Turquoise Lagune',
+    rose: 'Rose Ruban', dore: 'Doré Champagne', indigo: 'Indigo Encre',
+    'brun-cafe': 'Brun Moka', lavande: 'Lavande Brume', dragee: 'Rose Dragée',
+    nuage: 'Bleu Nuage', menthe: 'Vert Menthe', peche: 'Pêche Veloutée',
+  };
+  const expectedEn = {
+    bordeaux: 'Fedora Burgundy', violet: 'Amethyst Violet', bleu: 'Aurora Blue',
+    vert: 'Forest Green', orange: 'Ember Orange', turquoise: 'Lagoon Turquoise',
+    rose: 'Ribbon Pink', dore: 'Champagne Gold', indigo: 'Ink Indigo',
+    'brun-cafe': 'Mocha Brown', lavande: 'Mist Lavender', dragee: 'Dragée Pink',
+    nuage: 'Cloud Blue', menthe: 'Mint Green', peche: 'Velvet Peach',
+  };
+  assert.deepEqual(
+    Object.fromEntries(SERVER_COLORS.map((color) => [color, FRONT_STRINGS.fr[`color.${color}`]])),
+    expectedFr,
+  );
+  assert.deepEqual(
+    Object.fromEntries(SERVER_COLORS.map((color) => [color, FRONT_STRINGS.en[`color.${color}`]])),
+    expectedEn,
+  );
+  for (const value of Object.values(FRONT_STRINGS.fr)) {
+    assert.doesNotMatch(value, /Pétrole|Ardoise|Sauge|Poudré|Terracotta|Charbon/);
+  }
+});
+
 test('couleur : variables CSS définies pour chaque couleur, bordeaux par défaut', () => {
   const root = path.dirname(fileURLToPath(import.meta.url));
   const css = readFileSync(path.join(root, '../public/styles.css'), 'utf8');
@@ -909,4 +941,52 @@ test('interface : barre Markdown, couleur et autocomplétion servies', () => {
   const adminJs = readFileSync(path.join(root, '../public/admin.js'), 'utf8');
   assert.match(adminJs, /applyColor/);
   assert.match(adminJs, /applyTheme/);
+});
+
+// Page admin : intégrée dans la coquille Material 3 comme les autres
+// écrans (maquettes) — rail bureau, barre basse mobile, même barre
+// haute, même fond — plus d’en-tête séparée. Actions conservées.
+test('admin : coquille Material 3, rail et ancrage profond', () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const adminHtml = readFileSync(path.join(root, '../public/admin.html'), 'utf8');
+  assert.match(adminHtml, /id="adminShell"/);
+  assert.match(adminHtml, /class="app-shell"/);
+  assert.match(adminHtml, /class="rail"/);
+  assert.match(adminHtml, /class="nav-bar"/);
+  assert.match(adminHtml, /class="topbar"/);
+  // Mêmes destinations que le rail de l’appli, avec ancrage profond.
+  for (const view of ['notes', 'shared', 'trash', 'settings']) {
+    assert.ok(adminHtml.includes(`href="/#${view}"`), `lien rail manquant: ${view}`);
+  }
+  assert.match(adminHtml, /href="\/admin"/);
+  assert.match(adminHtml, /id="railAvatar"/);
+  // Plus d’ancienne en-tête séparée ni de boîte de session.
+  assert.doesNotMatch(adminHtml, /admin-topbar/);
+  assert.doesNotMatch(adminHtml, /sessionBox/);
+  assert.doesNotMatch(adminHtml, /currentUser/);
+  assert.doesNotMatch(adminHtml, /admin\.myNotes/);
+  // Contenu conservé : stats, filtre, tableau, dialogue de secret.
+  assert.match(adminHtml, /id="adminView"/);
+  assert.match(adminHtml, /id="usersBody"/);
+  assert.match(adminHtml, /id="secretDialog"/);
+  const adminJs = readFileSync(path.join(root, '../public/admin.js'), 'utf8');
+  assert.match(adminJs, /adminShell/);
+  assert.match(adminJs, /classList\.add\('authed'\)/);
+  assert.match(adminJs, /railAvatar/);
+  // Ancrage profond côté appli : la vue se rouvre depuis le hash.
+  const app = readFileSync(path.join(root, '../public/app.js'), 'utf8');
+  assert.match(app, /location\.hash/);
+  assert.match(app, /history\.replaceState/);
+});
+
+// Coquille : les libellés du rail tiennent dans la barre étroite
+// (88 px) — « Paramètres » ne déborde plus, il se replie.
+test('coquille : libellés du rail tiennent dans la barre étroite', () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const css = readFileSync(path.join(root, '../public/styles.css'), 'utf8');
+  assert.match(css, /\.rail-nav\s*\{[^}]*padding:\s*4px 4px/);
+  assert.match(css, /\.rail-nav > span:last-child\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.doesNotMatch(css, /admin-topbar/);
+  // L’avatar du rail admin est un lien : pas de soulignement.
+  assert.match(css, /\.avatar\s*\{[^}]*text-decoration:\s*none/);
 });

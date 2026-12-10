@@ -8,23 +8,46 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <main class="app-main">
-    <header class="topbar admin-topbar">
+  <div class="app-shell" id="adminShell">
+    <nav class="rail" id="adminRail" data-i18n-aria-label="nav.main" aria-label="Navigation principale">
+      <a class="rail-nav" href="/#notes">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z"/></svg></span>
+        <span data-i18n="nav.notes">Notes</span>
+      </a>
+      <a class="rail-nav" href="/#shared">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v10m0 0l-4-4m4 4l4-4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></span>
+        <span data-i18n="nav.shared">Partagées</span>
+      </a>
+      <a class="rail-nav" href="/#trash">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg></span>
+        <span data-i18n="nav.trash">Corbeille</span>
+      </a>
+      <a class="rail-nav active" href="/admin" aria-current="page">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/></svg></span>
+        <span data-i18n="nav.admin">Admin</span>
+      </a>
+      <a class="rail-nav" href="/#settings">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></span>
+        <span data-i18n="nav.settings">Paramètres</span>
+      </a>
+      <span class="rail-spacer"></span>
+      <a id="railAvatar" class="avatar" href="/#settings" data-i18n-aria-label="nav.settings" aria-label="Paramètres">M</a>
+    </nav>
+
+    <main class="app-main">
+    <header class="topbar">
       <div class="brand-lockup"><svg class="fedora-logo small" viewBox="0 0 120 72" role="img" aria-label="Fedora Notave">
           <ellipse cx="60" cy="54" rx="55" ry="12" fill="#171019" stroke="rgba(255,255,255,.35)"/>
           <path d="M33 52 C35 31 42 16 60 16 C78 16 85 31 87 52 C74 58 46 58 33 52 Z" fill="#211522" stroke="rgba(255,255,255,.28)"/>
           <path d="M46 19 C52 25 68 25 74 19 C68 15 52 15 46 19 Z" fill="#120b14"/>
           <path d="M34.5 44 C47 50 73 50 85.5 44 L87 52 C74 58 46 58 33 52 Z" fill="#7a1f35"/>
         </svg><div><p class="eyebrow">Notave</p><h1 data-i18n="admin.heading">Administration</h1></div></div>
-      <div id="sessionBox" class="session hidden">
-        <span id="currentUser"></span>
-        <button id="adminLangChip" class="lang-chip" type="button" data-i18n-aria-label="app.language" aria-label="Langue">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/></svg>
-          <span id="adminLangChipLabel">FR</span>
-        </button>
-        <a class="btn ghost" href="/" data-i18n="admin.myNotes">Mes notes</a>
-        <button id="logoutBtn" class="btn ghost" type="button" data-i18n="app.logout">Déconnexion</button>
-      </div>
+      <span class="spacer"></span>
+      <button id="adminLangChip" class="lang-chip" type="button" data-i18n-aria-label="app.language" aria-label="Langue">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/></svg>
+        <span id="adminLangChipLabel">FR</span>
+      </button>
+      <button id="logoutBtn" class="btn ghost" type="button" data-i18n="app.logout">Déconnexion</button>
     </header>
 
     <section id="loginView" class="auth hidden">
@@ -79,7 +102,31 @@
         </table>
       </div>
     </section>
-  </main>
+    </main>
+
+    <nav class="nav-bar" data-i18n-aria-label="nav.main" aria-label="Navigation principale">
+      <a class="rail-nav" href="/#notes">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z"/></svg></span>
+        <span data-i18n="nav.notes">Notes</span>
+      </a>
+      <a class="rail-nav" href="/#shared">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v10m0 0l-4-4m4 4l4-4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></span>
+        <span data-i18n="nav.shared">Partagées</span>
+      </a>
+      <a class="rail-nav" href="/#trash">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg></span>
+        <span data-i18n="nav.trash">Corbeille</span>
+      </a>
+      <a class="rail-nav active" href="/admin" aria-current="page">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/></svg></span>
+        <span data-i18n="nav.admin">Admin</span>
+      </a>
+      <a class="rail-nav" href="/#settings">
+        <span class="rail-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></span>
+        <span data-i18n="nav.settings">Paramètres</span>
+      </a>
+    </nav>
+  </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <dialog id="secretDialog">

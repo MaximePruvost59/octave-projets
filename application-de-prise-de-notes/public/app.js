@@ -238,6 +238,11 @@ function showView(name) {
     btn.classList.toggle('active', btn.dataset.nav === name);
   }
   setViewTitle();
+  // Ancrage profond : les liens /#notes, /#shared, /#trash, /#settings
+  // (rail de la page admin) rouvrent la bonne vue au chargement.
+  if (['notes', 'shared', 'trash', 'settings'].includes(name)) {
+    history.replaceState(null, '', `#/${name}`);
+  }
   if (name === 'trash') loadTrash().catch(() => {});
   if (name === 'shared') renderSharedView();
   if (name === 'settings') loadSessions().catch(() => {});
@@ -296,7 +301,8 @@ function showApp(user) {
   $('accountEmail').value = user.email || '';
   renderColorSwatches();
   renderThemeSeg();
-  showView('notes');
+  const requestedView = location.hash.replace(/^#\/?/, '');
+  showView(['notes', 'shared', 'trash', 'settings'].includes(requestedView) ? requestedView : 'notes');
 }
 
 function showRecoveryCode(code, user) {
