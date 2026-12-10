@@ -271,7 +271,36 @@ test('changement de mot de passe connecté : autres sessions invalidées', async
   })).status, 401);
 });
 
+test('code de récupération : invalidé après changement de mot de passe', async () => {
+  const name = `recovery_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const oldCode = reg.data.recoveryCode;
+  const changed = await request('/api/auth/change-password', {
+    method: 'POST', cookie: reg.cookie,
+    body: { currentPassword: password, newPassword: 'nouveau-mot-de-passe-long' },
+  });
+  assert.equal(changed.status, 200);
+  // L’ancien code ne fonctionne plus.
+  assert.equal((await request('/api/auth/reset-password', {
+    method: 'POST',
+    body: { username: name, recoveryCode: oldCode, newPassword: 'un-autre-mot-de-passe' },
+  })).status, 401);
+  // Le nouveau mot de passe fonctionne toujours.
+  assert.equal((await request('/api/auth/login', {
+    method: 'POST', body: { username: name, password: 'nouveau-mot-de-passe-long' },
+  })).status, 200);
+});
+
 test('reset via code de récupération : rotation et invalidation des sessions', async () => {
+  // Le changement de mot de passe du test précédent a invalidé
+  // l’ancien code : on en régénère un pour ce test.
+  const regen = await request('/api/auth/recovery-code', {
+    method: 'POST', cookie: aliceCookie, body: { password: 'nouveau-mot-de-passe' },
+  });
+  assert.equal(regen.status, 200);
+  aliceRecovery = regen.data.recoveryCode;
+
   const bad = await request('/api/auth/reset-password', {
     method: 'POST',
     body: { username: alice, recoveryCode: 'AAAAA-AAAAA-AAAAA-AAAAA', newPassword: 'encore-un-mot-de-passe' },
@@ -342,6 +371,25 @@ test('inscription avec e-mail, unicité insensible à la casse, format validé',
   // Sans e-mail : toujours possible (alice/bob ci-dessus), email null.
   const me = await request('/api/me', { cookie: aliceCookie });
   assert.equal(me.data.user.email, null);
+});
+
+test('inscription : conflit neutre, même message pour nom et e-mail pris', async () => {
+  const name = `neutral_${suffix}z`;
+  const email = `neutral_${suffix}@exemple.fr`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password, email } });
+  assert.equal(reg.status, 201);
+  const dupName = await request('/api/auth/register', {
+    method: 'POST', body: { username: name, password, email: `autre_${suffix}@exemple.fr` },
+  });
+  const dupEmail = await request('/api/auth/register', {
+    method: 'POST', body: { username: `autre_${suffix}z`, password, email },
+  });
+  assert.equal(dupName.status, 409);
+  assert.equal(dupEmail.status, 409);
+  // Même message dans les deux cas : impossible de savoir si c’est
+  // le nom ou l’e-mail qui est déjà pris.
+  assert.equal(dupName.data.error, dupEmail.data.error);
+  assert.match(dupName.data.error, /déjà utilisé/);
 });
 
 test('Mon compte : modifier puis retirer puis remettre l’e-mail', async () => {
@@ -443,6 +491,26 @@ test('reset par jeton e-mail : sessions invalidées, usage unique', async () => 
     method: 'POST', body: { token: 'jeton-invente', newPassword: 'mot-de-passe-carol-3' },
   });
   assert.equal(forged.status, 400);
+});
+
+test('code de récupération : invalidé après reset par jeton e-mail', async () => {
+  const name = `rectoken_${suffix}z`;
+  const email = `rectoken_${suffix}@exemple.fr`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password, email } });
+  assert.equal(reg.status, 201);
+  const oldCode = reg.data.recoveryCode;
+  await request('/api/auth/forgot-password', { method: 'POST', body: { identifier: email } });
+  const mails = await capturedMails();
+  const token = tokenFromMail(mails[mails.length - 1]);
+  const ok = await request('/api/auth/reset-password-token', {
+    method: 'POST', body: { token, newPassword: 'mot-de-passe-apres-jeton' },
+  });
+  assert.equal(ok.status, 200);
+  // L’ancien code de récupération ne fonctionne plus.
+  assert.equal((await request('/api/auth/reset-password', {
+    method: 'POST',
+    body: { username: name, recoveryCode: oldCode, newPassword: 'un-autre-mot-de-passe' },
+  })).status, 401);
 });
 
 test('reset par jeton expiré : refusé', async () => {
@@ -576,6 +644,37 @@ test('admin : mot de passe temporaire', async () => {
   bobCookie = login.cookie;
 });
 
+test('admin : reset invalide le code de récupération et les jetons de reset', async () => {
+  const name = `adminreset_${suffix}z`;
+  const email = `adminreset_${suffix}@exemple.fr`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password, email } });
+  assert.equal(reg.status, 201);
+  const oldCode = reg.data.recoveryCode;
+  // Un jeton de reset en attente pour cet utilisateur.
+  await request('/api/auth/forgot-password', { method: 'POST', body: { identifier: email } });
+  const mails = await capturedMails();
+  const token = tokenFromMail(mails[mails.length - 1]);
+
+  const res = await request(`/api/admin/users/${reg.data.user.id}/reset-password`, {
+    method: 'POST', cookie: adminCookie, body: { mode: 'temporary-password' },
+  });
+  assert.equal(res.status, 200);
+  assert.ok(res.data.temporaryPassword.length >= 12);
+  // L’ancien code de récupération ne fonctionne plus…
+  assert.equal((await request('/api/auth/reset-password', {
+    method: 'POST',
+    body: { username: name, recoveryCode: oldCode, newPassword: 'un-autre-mot-de-passe' },
+  })).status, 401);
+  // …et le jeton de reset en attente est supprimé.
+  assert.equal((await request('/api/auth/reset-password-token', {
+    method: 'POST', body: { token, newPassword: 'un-autre-mot-de-passe' },
+  })).status, 400);
+  // Le mot de passe temporaire fonctionne.
+  assert.equal((await request('/api/auth/login', {
+    method: 'POST', body: { username: name, password: res.data.temporaryPassword },
+  })).status, 200);
+});
+
 test('admin : ne peut ni se désactiver ni se supprimer', async () => {
   const me = await request('/api/me', { cookie: adminCookie });
   const id = me.data.user.id;
@@ -583,6 +682,31 @@ test('admin : ne peut ni se désactiver ni se supprimer', async () => {
     method: 'PATCH', cookie: adminCookie, body: { disabled: true },
   })).status, 400);
   assert.equal((await request(`/api/admin/users/${id}`, { method: 'DELETE', cookie: adminCookie })).status, 400);
+});
+
+test('suppression de compte : le dernier admin ne peut pas se supprimer', async () => {
+  const name = `lastadmin_${suffix}z`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const userId = reg.data.user.id;
+  const promote = await request(`/api/admin/users/${userId}`, {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'admin' },
+  });
+  assert.equal(promote.status, 200);
+  const login = await request('/api/auth/login', { method: 'POST', body: { username: name, password } });
+  assert.equal(login.status, 200);
+  // Deux admins : la suppression de son propre compte est autorisée.
+  const deleted = await request('/api/auth/account', {
+    method: 'DELETE', cookie: login.cookie, body: { password },
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal((await request('/api/me', { cookie: login.cookie })).status, 401);
+  // Il ne reste que l’admin « admin » : il ne peut plus se supprimer.
+  const blocked = await request('/api/auth/account', {
+    method: 'DELETE', cookie: adminCookie, body: { password: 'mot-de-passe-admin-2' },
+  });
+  assert.equal(blocked.status, 400);
+  assert.equal((await request('/api/me', { cookie: adminCookie })).status, 200);
 });
 
 test('admin : suppression de compte en cascade', async () => {
@@ -869,7 +993,7 @@ test('historique : restauration réversible, étiquettes restaurées', async () 
   })).status, 404);
 });
 
-test('historique : destinataire autorisé, tiers et corbeille refusés', async () => {
+test('historique : réservé au propriétaire, destinataire et tiers refusés', async () => {
   const owner = `histowner_${suffix}z`;
   const guest = `histguest_${suffix}z`;
   const outsider = `histout_${suffix}z`;
@@ -881,11 +1005,17 @@ test('historique : destinataire autorisé, tiers et corbeille refusés', async (
   await request(`/api/notes/${id}/shares`, { method: 'POST', cookie: ownerCookie, body: { username: guest } });
   await request(`/api/notes/${id}`, { method: 'PATCH', cookie: guestCookie, body: { body: 'v2 par invité' } });
 
-  const guestVersions = (await request(`/api/notes/${id}/versions`, { cookie: guestCookie })).data.versions;
-  assert.equal(guestVersions.length, 1);
-  assert.equal(guestVersions[0].editorUsername, guest);
+  // Le destinataire peut modifier la note, mais ne voit pas son
+  // historique et ne peut pas restaurer une version.
+  assert.equal((await request(`/api/notes/${id}/versions`, { cookie: guestCookie })).status, 403);
+  const ownerVersions = (await request(`/api/notes/${id}/versions`, { cookie: ownerCookie })).data.versions;
+  assert.equal(ownerVersions.length, 1);
+  assert.equal(ownerVersions[0].editorUsername, guest);
+  assert.equal((await request(`/api/notes/${id}/versions/${ownerVersions[0].id}/restore`, {
+    method: 'POST', cookie: guestCookie, body: {},
+  })).status, 403);
   assert.equal((await request(`/api/notes/${id}/versions`, { cookie: outsiderCookie })).status, 404);
-  assert.equal((await request(`/api/notes/${id}/versions/${guestVersions[0].id}/restore`, {
+  assert.equal((await request(`/api/notes/${id}/versions/${ownerVersions[0].id}/restore`, {
     method: 'POST', cookie: outsiderCookie, body: {},
   })).status, 404);
 
@@ -1138,7 +1268,7 @@ test('couleur : défaut bordeaux, bascule via l’API, persistance en base', asy
   assert.equal((await request('/api/auth/language', { method: 'POST', body: { language: 'en' } })).status, 401);
 });
 
-test('partage par e-mail : recherche par e-mail, partage, réponse neutre', async () => {
+test('partage par e-mail : réponse neutre, sans recherche par e-mail', async () => {
   const owner = `mailowner_${suffix}z`;
   const guest = `mailguest_${suffix}z`;
   const guestEmail = `mailguest_${suffix}@exemple.fr`;
@@ -1155,34 +1285,41 @@ test('partage par e-mail : recherche par e-mail, partage, réponse neutre', asyn
   assert.equal(created.status, 201);
   const id = created.data.note.id;
 
-  // Recherche par fragment d’e-mail : l’invité est trouvé, sans que
-  // son adresse ne soit jamais renvoyée.
+  // La recherche ne porte plus sur l’e-mail : ni un fragment ni
+  // l’adresse complète ne trouvent l’invité, et son adresse n’est
+  // jamais renvoyée. La recherche par nom fonctionne toujours.
   const byEmail = (await request(`/api/users?q=${encodeURIComponent(`mailguest_${suffix}@exemple`)}`, { cookie: ownerCookie })).data.users;
-  assert.deepEqual(byEmail.map((u) => u.username), [guest]);
-  assert.ok(!('email' in byEmail[0]));
+  assert.deepEqual(byEmail, []);
   const byFullEmail = (await request(`/api/users?q=${encodeURIComponent(guestEmail.toUpperCase())}`, { cookie: ownerCookie })).data.users;
-  assert.deepEqual(byFullEmail.map((u) => u.username), [guest]);
+  assert.deepEqual(byFullEmail, []);
+  const byName = (await request(`/api/users?q=${encodeURIComponent(`mailguest_${suffix}`)}`, { cookie: ownerCookie })).data.users;
+  assert.deepEqual(byName.map((u) => u.username), [guest]);
 
-  // Partage par e-mail, casse libre.
+  // Partage par e-mail : réponse neutre 201 { ok: true }, sans objet
+  // user — même quand le partage a bien eu lieu.
   const share = await request(`/api/notes/${id}/shares`, {
     method: 'POST', cookie: ownerCookie, body: { email: guestEmail.toUpperCase() },
   });
   assert.equal(share.status, 201);
-  assert.equal(share.data.user.username, guest);
+  assert.equal(share.data.ok, true);
+  assert.ok(!('user' in share.data));
   const guestList = await request('/api/notes', { cookie: guestCookie });
   assert.ok(guestList.data.shared.some((n) => n.id === id));
 
-  // E-mail inconnu : même 404 neutre qu’un nom inconnu, sans révéler
-  // si l’adresse existe ; e-mail invalide : 400 ; son propre e-mail : 400.
+  // E-mail inconnu : même réponse neutre, sans révéler si l’adresse
+  // existe ; nom inconnu : 404 ; e-mail invalide : 400 ; son propre
+  // e-mail : 400.
   const unknownEmail = await request(`/api/notes/${id}/shares`, {
     method: 'POST', cookie: ownerCookie, body: { email: `personne_${suffix}@exemple.fr` },
   });
+  assert.equal(unknownEmail.status, 201);
+  assert.equal(unknownEmail.data.ok, true);
+  assert.ok(!('user' in unknownEmail.data));
+  assert.deepEqual(unknownEmail.data, share.data);
   const unknownUser = await request(`/api/notes/${id}/shares`, {
     method: 'POST', cookie: ownerCookie, body: { username: `personne_${suffix}` },
   });
-  assert.equal(unknownEmail.status, 404);
   assert.equal(unknownUser.status, 404);
-  assert.equal(unknownEmail.data.error, unknownUser.data.error);
   assert.equal((await request(`/api/notes/${id}/shares`, {
     method: 'POST', cookie: ownerCookie, body: { email: 'pas-un-email' },
   })).status, 400);

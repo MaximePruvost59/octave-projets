@@ -91,10 +91,14 @@ export async function handleAdmin(req, res, pathname) {
     const { rows } = await query('SELECT id, username FROM users WHERE id = $1', [resetMatch[1]]);
     if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
     await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
+    // Le reset invalide aussi les jetons de reset existants et, en
+    // mode mot de passe temporaire, le code de récupération (en mode
+    // code de récupération, un nouveau code est généré ci-dessous).
+    await query('DELETE FROM password_reset_tokens WHERE user_id = $1', [rows[0].id]);
     if (mode === 'temporary-password') {
       const temporaryPassword = generateTemporaryPassword();
       await query(
-        'UPDATE users SET password_hash = $1, password_changed_at = now() WHERE id = $2',
+        'UPDATE users SET password_hash = $1, recovery_code_hash = NULL, password_changed_at = now() WHERE id = $2',
         [await hashSecret(temporaryPassword), rows[0].id],
       );
       return sendJson(res, 200, { ok: true, mode, temporaryPassword });

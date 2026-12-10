@@ -26,11 +26,12 @@ if (req.method === 'GET' && pathname === '/api/me') {
 
 // Recherche de destinataires pour le partage : jamais l’annuaire
 // complet. En dessous de 2 caractères, aucun résultat ; au-delà,
-// correspondance partielle sur le nom d’utilisateur OU sur l’adresse
-// e-mail renseignée (seul le nom est renvoyé, jamais l’e-mail),
-// insensible à la casse et aux accents via foldText, 8 résultats
-// maximum, préfixes d’abord. L’utilisateur courant et les comptes
-// désactivés sont exclus.
+// correspondance partielle sur le nom d’utilisateur uniquement —
+// jamais sur l’adresse e-mail, pour ne pas permettre de valider
+// l’existence d’une adresse (seul le nom est renvoyé, jamais
+// l’e-mail), insensible à la casse et aux accents via foldText,
+// 8 résultats maximum, préfixes d’abord. L’utilisateur courant et
+// les comptes désactivés sont exclus.
 if (req.method === 'GET' && pathname === '/api/users') {
   const q = foldText((url.searchParams.get('q') || '').trim());
   if (q.length < 2) return sendJson(res, 200, { users: [] });
@@ -38,7 +39,7 @@ if (req.method === 'GET' && pathname === '/api/users') {
   const { rows } = await query(
     `SELECT id, username FROM users
      WHERE id <> $1 AND disabled_at IS NULL
-       AND (username_normalized LIKE $2 ESCAPE '\\' OR email_normalized LIKE $2 ESCAPE '\\')
+       AND username_normalized LIKE $2 ESCAPE '\\'
      ORDER BY (username_normalized LIKE $3 ESCAPE '\\') DESC, username LIMIT 8`,
     [user.id, `%${escaped}%`, `${escaped}%`],
   );
@@ -104,6 +105,9 @@ if (req.method === 'GET' && pathname === '/api/notes/export') {
 const versionsMatch = pathname.match(/^\/api\/notes\/(\d+)\/versions$/);
 if (versionsMatch && req.method === 'GET') {
   const note = await getAccessibleNote(versionsMatch[1], user.id, userLanguage(user));
+  // Historique réservé au propriétaire : un destinataire ne doit
+  // pas lire les versions antérieures au partage.
+  if (note.relation !== 'owner') throw new HttpError(403, serverT(userLanguage(user), 'error.onlyOwnerHistory'));
   const { rows } = await query(
     `SELECT * FROM note_versions WHERE note_id = $1
      ORDER BY created_at DESC, id DESC LIMIT 20`,
@@ -115,6 +119,9 @@ if (versionsMatch && req.method === 'GET') {
 const restoreVersionMatch = pathname.match(/^\/api\/notes\/(\d+)\/versions\/(\d+)\/restore$/);
 if (restoreVersionMatch && req.method === 'POST') {
   const note = await getAccessibleNote(restoreVersionMatch[1], user.id, userLanguage(user));
+  // Restauration réservée au propriétaire : un destinataire ne doit
+  // pas écraser le contenu avec une ancienne version.
+  if (note.relation !== 'owner') throw new HttpError(403, serverT(userLanguage(user), 'error.onlyOwnerHistory'));
   const { rows } = await query(
     'SELECT * FROM note_versions WHERE id = $1 AND note_id = $2',
     [restoreVersionMatch[2], note.id],
@@ -245,11 +252,16 @@ if (shareMatch && req.method === 'POST') {
   if (note.relation !== 'owner') throw new HttpError(403, serverT(userLanguage(user), 'error.onlyOwnerShare'));
   const input = await readJson(req);
   // Destinataire par nom d’utilisateur OU par adresse e-mail
-  // renseignée sur le compte. Même réponse 404 dans les deux cas
-  // quand aucun compte ne correspond : on ne révèle pas si
-  // l’adresse existe, et aucun e-mail n’est jamais renvoyé.
+  // renseignée sur le compte. Par e-mail, la réponse est neutre :
+  // même 201 { ok: true } que l’adresse corresponde ou non à un
+  // compte, sans objet user — on ne révèle pas si l’adresse existe.
+  // Par nom d’utilisateur, un nom inconnu renvoie 404, le nom étant
+  // déjà découvrable via la recherche de destinataires. Aucun
+  // e-mail n’est jamais renvoyé.
   let rows;
+  let byEmail = false;
   if (typeof input.email === 'string' && input.email.trim()) {
+    byEmail = true;
     const email = cleanEmail(input.email, userLanguage(user));
     ({ rows } = await query(
       'SELECT id, username, email, language FROM users WHERE email_normalized = $1 AND disabled_at IS NULL',
@@ -262,7 +274,10 @@ if (shareMatch && req.method === 'POST') {
       [username.toLowerCase()],
     ));
   }
-  if (!rows[0]) throw new HttpError(404, serverT(userLanguage(user), 'error.userNotFound'));
+  if (!rows[0]) {
+    if (byEmail) return sendJson(res, 201, { ok: true });
+    throw new HttpError(404, serverT(userLanguage(user), 'error.userNotFound'));
+  }
   if (Number(rows[0].id) === Number(user.id)) throw new HttpError(400, serverT(userLanguage(user), 'error.alreadyOwner'));
   // Notification par e-mail uniquement quand le partage est nouveau
   // (pas de renvoi si la note était déjà partagée) et que le
@@ -289,6 +304,9 @@ if (shareMatch && req.method === 'POST') {
       }
     }
   }
+  // Par e-mail, la réponse reste neutre même quand le partage a
+  // bien eu lieu : l’objet user révélerait que l’adresse existe.
+  if (byEmail) return sendJson(res, 201, { ok: true });
   return sendJson(res, 201, { user: { id: Number(rows[0].id), username: rows[0].username } });
 }
 

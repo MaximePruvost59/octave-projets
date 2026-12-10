@@ -42,10 +42,10 @@ export async function handleAuth(req, res, pathname) {
       // Le code de récupération n’est retourné qu’ici, une seule fois.
       return sendJson(res, 201, { user: publicUser(rows[0]), recoveryCode });
     } catch (error) {
-      if (error.code === '23505' && error.constraint === 'users_email_normalized_idx') {
-        throw new HttpError(409, serverT(lang, 'error.emailTaken'));
-      }
-      if (error.code === '23505') throw new HttpError(409, serverT(lang, 'error.usernameTaken'));
+      // Réponse neutre : on ne distingue pas un nom déjà pris d’une
+      // adresse déjà utilisée, pour ne pas permettre d’énumérer les
+      // comptes existants.
+      if (error.code === '23505') throw new HttpError(409, serverT(lang, 'error.accountTaken'));
       throw error;
     }
   }
@@ -157,7 +157,7 @@ export async function handleAuth(req, res, pathname) {
     if (!row || row.used_at || new Date(row.expires_at) <= new Date()) throw invalid();
     if (row.disabled_at) throw new HttpError(403, serverT(acceptLanguage(req), 'error.accountDisabled'));
     await query(
-      'UPDATE users SET password_hash = $1, password_changed_at = now() WHERE id = $2',
+      'UPDATE users SET password_hash = $1, recovery_code_hash = NULL, password_changed_at = now() WHERE id = $2',
       [await hashSecret(newPassword), row.user_id],
     );
     // Usage unique + invalidation des autres jetons et de toutes les sessions.
@@ -214,12 +214,22 @@ export async function handleAuth(req, res, pathname) {
 
   // Suppression du compte par l’utilisateur lui-même : mot de passe
   // requis, suppression en cascade (notes, partages, sessions) et
-  // cookie effacé. Irréversible.
+  // cookie effacé. Irréversible. Un admin ne peut pas supprimer son
+  // propre compte s’il est le dernier admin actif : sinon plus
+  // personne ne pourrait administrer l’application.
   if (req.method === 'DELETE' && pathname === '/api/auth/account') {
     const input = await readJson(req);
-    const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [user.id]);
+    const { rows } = await query('SELECT password_hash, role FROM users WHERE id = $1', [user.id]);
     if (!(await verifySecret(input.password || '', rows[0].password_hash))) {
       throw new HttpError(401, serverT(userLanguage(user), 'error.passwordWrong'));
+    }
+    if (rows[0].role === 'admin') {
+      const { rows: admins } = await query(
+        "SELECT count(*)::int AS n FROM users WHERE role = 'admin' AND disabled_at IS NULL",
+      );
+      if (admins[0].n <= 1) {
+        throw new HttpError(400, serverT(userLanguage(user), 'error.cannotDeleteLastAdmin'));
+      }
     }
     await query('DELETE FROM users WHERE id = $1', [user.id]);
     res.setHeader('Set-Cookie', sessionCookie('', 0));
@@ -234,7 +244,7 @@ export async function handleAuth(req, res, pathname) {
       throw new HttpError(401, serverT(userLanguage(user), 'error.currentPasswordWrong'));
     }
     await query(
-      'UPDATE users SET password_hash = $1, password_changed_at = now() WHERE id = $2',
+      'UPDATE users SET password_hash = $1, recovery_code_hash = NULL, password_changed_at = now() WHERE id = $2',
       [await hashSecret(newPassword), user.id],
     );
     // Les autres sessions sont invalidées, la session courante reste ouverte.

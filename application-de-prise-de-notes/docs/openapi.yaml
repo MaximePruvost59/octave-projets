@@ -566,7 +566,7 @@ paths:
     delete:
       tags: [Compte]
       summary: Supprimer son propre compte (connecté)
-      description: Mot de passe requis. Suppression en cascade (notes, partages, sessions), irréversible, cookie effacé.
+      description: Mot de passe requis. Suppression en cascade (notes, partages, sessions), irréversible, cookie effacé. Un admin qui est le dernier administrateur actif ne peut pas supprimer son compte (400).
       operationId: deleteOwnAccount
       security:
         - session: []
@@ -591,6 +591,12 @@ paths:
                   ok:
                     type: boolean
                     example: true
+        '400':
+          description: Dernier administrateur : la suppression est refusée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: Mot de passe incorrect.
           content:
@@ -803,7 +809,7 @@ paths:
     get:
       tags: [Notes]
       summary: Historique des versions d'une note
-      description: Les 20 dernières versions.
+      description: Les 20 dernières versions. Réservé au propriétaire de la note.
       operationId: listNoteVersions
       security:
         - session: []
@@ -822,7 +828,13 @@ paths:
                     items:
                       $ref: '#/components/schemas/NoteVersion'
         '403':
-          description: Pas d'accès à cette note.
+          description: Réservé au propriétaire de la note.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Note introuvable.
           content:
             application/json:
               schema:
@@ -832,7 +844,7 @@ paths:
     post:
       tags: [Notes]
       summary: Restaurer une version
-      description: La restauration est elle-même une version, donc réversible.
+      description: La restauration est elle-même une version, donc réversible. Réservée au propriétaire de la note.
       operationId: restoreNoteVersion
       security:
         - session: []
@@ -853,6 +865,12 @@ paths:
                 properties:
                   note:
                     $ref: '#/components/schemas/Note'
+        '403':
+          description: Réservé au propriétaire de la note.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Note ou version introuvable.
           content:
@@ -966,9 +984,10 @@ paths:
       summary: Rechercher un utilisateur à qui partager
       description: |
         Renvoie une liste vide si `q` est absent ou fait moins de 2 caractères.
-        Correspondance partielle sur le nom d’utilisateur ou sur l’adresse
-        e-mail renseignée (seul le nom est renvoyé, jamais l’e-mail).
-        8 résultats maximum, l'utilisateur courant et les comptes désactivés exclus.
+        Correspondance partielle sur le nom d’utilisateur uniquement (jamais
+        sur l’adresse e-mail, pour ne pas permettre de valider l’existence
+        d’une adresse). 8 résultats maximum, l'utilisateur courant et les
+        comptes désactivés exclus.
       operationId: searchUsers
       security:
         - session: []
@@ -1012,7 +1031,7 @@ paths:
           application/json:
             schema:
               type: object
-              description: Nom d’utilisateur ou adresse e-mail renseignée sur le compte du destinataire. Même 404 neutre quand aucun compte ne correspond.
+              description: Nom d’utilisateur ou adresse e-mail renseignée sur le compte du destinataire. Par e-mail, la réponse est neutre : même 201 { ok: true } que l’adresse corresponde ou non à un compte, sans objet user.
               properties:
                 username:
                   type: string
@@ -1023,14 +1042,18 @@ paths:
                   description: Adresse e-mail renseignée sur le compte du destinataire (prioritaire si fournie).
       responses:
         '201':
-          description: Note partagée.
+          description: Note partagée. Par nom d’utilisateur, renvoie le destinataire ; par e-mail, renvoie { ok: true } sans révéler si l’adresse correspond à un compte.
           content:
             application/json:
               schema:
                 type: object
                 properties:
+                  ok:
+                    type: boolean
+                    description: Présent (true) pour un partage par e-mail, dont la réponse est neutre.
                   user:
                     type: object
+                    description: Présent pour un partage par nom d’utilisateur.
                     properties:
                       id:
                         type: integer
@@ -1043,7 +1066,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: Note ou utilisateur introuvable.
+          description: Note introuvable, ou utilisateur introuvable (par nom d’utilisateur uniquement ; le partage par e-mail ne renvoie jamais 404).
           content:
             application/json:
               schema:

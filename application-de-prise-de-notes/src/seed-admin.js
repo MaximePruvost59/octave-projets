@@ -21,14 +21,18 @@ export async function seedAdmin({ username, password } = {}) {
        SET password_hash = EXCLUDED.password_hash,
            role = 'admin',
            disabled_at = NULL,
+           recovery_code_hash = NULL,
            password_changed_at = now()
      RETURNING id, username, (xmax = 0) AS created`,
     [cleanName, cleanName.toLowerCase(), passwordHash, recoveryHash],
   );
   const created = rows[0].created;
   if (!created) {
-    // Le mot de passe vient d’être réinitialisé : les anciennes sessions tombent.
+    // Le mot de passe vient d’être réinitialisé : les anciennes
+    // sessions, les jetons de reset et le code de récupération
+    // tombent avec lui.
     await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
+    await query('DELETE FROM password_reset_tokens WHERE user_id = $1', [rows[0].id]);
   }
   return { username: rows[0].username, created, recoveryCode: created ? recoveryCode : null };
 }

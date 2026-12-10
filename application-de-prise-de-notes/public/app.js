@@ -763,6 +763,9 @@ function refreshEditorControls() {
   renderEditorMeta();
   $('shareBox').classList.toggle('hidden', !editing || editing.relation !== 'owner');
   $('shareBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
+  // L’historique est réservé au propriétaire : un destinataire ne
+  // doit pas voir les versions antérieures au partage.
+  $('historyBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
   $('deleteNoteBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
   $('leaveShareBtn').classList.toggle('hidden', !editing || editing.relation !== 'shared');
   $('pinNoteBtn').classList.toggle('hidden', !editing || editing.relation !== 'owner');
@@ -1170,13 +1173,32 @@ function renderShareResults(users, query) {
   }
   const candidates = users.filter((u) => !editing?.sharedWith?.some((s) => s.id === u.id));
   if (!candidates.length) {
-    // Saisie d’un e-mail sans compte associé : message neutre, sans
-    // révéler si l’adresse existe — même absence de résultat que
-    // pour un nom inconnu, côté serveur comme côté interface.
+    // Saisie d’un e-mail complet : la recherche ne porte plus sur
+    // les adresses (énumération), on propose le partage direct par
+    // e-mail. La réponse du serveur est neutre — on affiche un
+    // message générique sans ajouter de destinataire à la liste, et
+    // sans recharger les notes (la liste révélerait si l’adresse
+    // correspond à un compte).
     if (query.includes('@')) {
-      box.textContent = isCompleteEmail(query)
-        ? t('editor.shareNoEmailAccount', { email: query })
-        : t('editor.shareEmailIncomplete');
+      if (isCompleteEmail(query)) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'share-result';
+        btn.textContent = t('editor.shareByEmail', { email: query });
+        btn.addEventListener('click', async () => {
+          try {
+            await api(`/api/notes/${editing.id}/shares`, {
+              method: 'POST',
+              body: JSON.stringify({ email: query }),
+            });
+            box.textContent = t('editor.shareEmailNeutral');
+            $('shareUsername').value = '';
+          } catch (error) { $('editorError').textContent = error.message; }
+        });
+        box.append(btn);
+        return;
+      }
+      box.textContent = t('editor.shareEmailIncomplete');
       return;
     }
     box.textContent = t('editor.shareNoUser');

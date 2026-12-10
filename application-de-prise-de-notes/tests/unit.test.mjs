@@ -275,16 +275,16 @@ test('i18n serveur : normalisation, langue utilisateur, Accept-Language', () => 
 test('i18n serveur : chaque clé a une traduction fr et en différente', () => {
   for (const key of [
     'error.usernameRequired', 'error.usernameFormat', 'error.emailInvalid', 'error.passwordMin',
-    'error.emailTaken', 'error.usernameTaken', 'error.invalidCredentials', 'error.accountDisabled',
+    'error.emailTaken', 'error.usernameTaken', 'error.accountTaken', 'error.invalidCredentials', 'error.accountDisabled',
     'error.recoveryInvalid', 'error.routeNotFound', 'error.pageNotFound', 'error.internal',
     'error.tooManyAttempts', 'error.requestTooLarge', 'error.jsonInvalid', 'error.loginRequired',
     'error.adminOnly', 'error.resetTokenInvalid', 'error.currentPasswordWrong', 'error.passwordWrong',
     'error.titleInvalid', 'error.bodyInvalid', 'error.pinInvalid', 'error.tagInvalid',
     'error.tagsInvalid', 'error.tagsTooMany', 'error.noteEmpty', 'error.noteNotFound',
     'error.versionNotFound', 'error.trashNoteNotFound', 'error.onlyOwnerPin', 'error.onlyOwnerDelete',
-    'error.onlyOwnerShare', 'error.onlyOwnerUnshare', 'error.alreadyOwner', 'error.userNotFound',
+    'error.onlyOwnerHistory', 'error.onlyOwnerShare', 'error.onlyOwnerUnshare', 'error.alreadyOwner', 'error.userNotFound',
     'error.ownerCannotLeave', 'error.exportFormatInvalid', 'error.disabledBooleanRequired',
-    'error.cannotDisableSelf', 'error.cannotDeleteSelf', 'error.languageInvalid',
+    'error.cannotDisableSelf', 'error.cannotDeleteSelf', 'error.cannotDeleteLastAdmin', 'error.languageInvalid',
     'error.roleInvalid', 'error.cannotDemoteSelf', 'error.noEmailForReset',
     'error.smtpNotConfigured', 'error.sessionCurrent', 'error.sessionNotFound',
     'forgot.neutral', 'export.title', 'export.untitled', 'export.sharedBy', 'export.tags', 'export.updated',
@@ -923,7 +923,8 @@ test('interface : barre Markdown, couleur et autocomplétion servies', () => {
   assert.match(app, /\/api\/auth\/color/);
   assert.match(app, /attachDomainAutocomplete/);
   assert.match(app, /renderColorSwatches/);
-  assert.match(app, /editor\.shareNoEmailAccount/);
+  assert.match(app, /editor\.shareByEmail/);
+  assert.match(app, /editor\.shareEmailNeutral/);
   // FAB global (maquette) : plus de classe fab-on, repli au défilement.
   assert.doesNotMatch(app, /fab-on/);
   assert.match(app, /fab-hidden/);
