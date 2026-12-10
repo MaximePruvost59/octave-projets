@@ -16,7 +16,7 @@ import { sendPasswordResetEmail, smtpConfigured } from '../mailer.js';
 import { appBaseUrl, resetTokenMinutes } from '../config.js';
 
 export async function handleAdmin(req, res, pathname) {
-  const admin = await requireAdmin(req);
+  const admin = await requireAdmin(req, res);
 
   if (req.method === 'GET' && pathname === '/api/admin/users') {
     const { rows } = await query(

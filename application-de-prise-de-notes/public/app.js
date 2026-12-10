@@ -49,9 +49,18 @@ let sessions = [];
 let generatedRecoveryCode = '';
 
 async function api(path, options = {}) {
+  // Jeton CSRF en double-submit : le serveur pose un cookie « csrf »
+  // lisible par le front, on renvoie sa valeur dans l’en-tête
+  // X-CSRF-Token sur chaque requête mutante (y compris la connexion).
+  const method = (options.method || 'GET').toUpperCase();
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  if (method !== 'GET' && method !== 'HEAD') {
+    const match = document.cookie.match(/(?:^|; )csrf=([^;]*)/);
+    headers['X-CSRF-Token'] = match ? decodeURIComponent(match[1]) : '';
+  }
   const response = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
     ...options,
+    headers,
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || t('common.error'));

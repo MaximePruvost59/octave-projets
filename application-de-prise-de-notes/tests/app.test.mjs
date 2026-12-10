@@ -32,14 +32,51 @@ function runNode(args, env) {
   });
 }
 
-async function request(pathname, { method = 'GET', body, cookie } = {}) {
-  const response = await fetch(`${base}${pathname}`, {
+let csrfCache = new Map();
+async function getCsrf(baseUrl) {
+  if (!csrfCache.has(baseUrl)) {
+    const res = await fetch(`${baseUrl}/api/auth/config`);
+    let token = '';
+    let cookie = '';
+    for (const c of res.headers.getSetCookie()) {
+      const match = c.match(/^csrf=([^;]*)/);
+      if (match) { cookie = `csrf=${match[1]}`; token = decodeURIComponent(match[1]); }
+    }
+    assert.ok(token, 'jeton CSRF posé par le serveur');
+    csrfCache.set(baseUrl, { cookie, token });
+  }
+  return csrfCache.get(baseUrl);
+}
+
+function sessionCookieFrom(response) {
+  for (const c of response.headers.getSetCookie()) {
+    if (c.startsWith('sid=') || c.startsWith('__Host-sid=')) return c.split(';')[0];
+  }
+  return undefined;
+}
+
+async function request(pathname, { method = 'GET', body, cookie, headers = {}, csrf = true, baseUrl = base } = {}) {
+  const mutating = method !== 'GET' && method !== 'HEAD';
+  let csrfHeader = '';
+  let csrfCookie = '';
+  if (mutating && csrf) {
+    const found = await getCsrf(baseUrl);
+    csrfCookie = found.cookie;
+    csrfHeader = csrf === 'wrong' ? 'jeton-forge' : found.token;
+  }
+  const cookies = [cookie, csrfCookie].filter(Boolean).join('; ');
+  const response = await fetch(`${baseUrl}${pathname}`, {
     method,
-    headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(cookies ? { Cookie: cookies } : {}),
+      ...(mutating && csrf ? { 'X-CSRF-Token': csrfHeader } : {}),
+      ...headers,
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  return { status: response.status, data, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  return { status: response.status, data, cookie: sessionCookieFrom(response) || cookie, headers: response.headers };
 }
 
 async function capturedMails() {
@@ -111,6 +148,10 @@ before(async () => {
       // aucun envoi réel. APP_BASE_URL fixe le lien de reset.
       MAIL_CAPTURE_FILE: mailCaptureFile, APP_BASE_URL: base,
       SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', MAIL_FROM: '',
+      // La suite inscrit des dizaines de comptes depuis une seule IP :
+      // la limite d’inscription est relevée ici (le seuil de production
+      // est testé sur le serveur « limites » ci-dessous).
+      RATE_LIMIT_REGISTER_PER_HOUR: '1000',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -130,6 +171,35 @@ after(async () => {
   await pg?.stop().catch(() => {});
   if (pgDir) await rm(pgDir, { recursive: true, force: true });
   if (embeddedTmpRoot) await rm(embeddedTmpRoot, { recursive: true, force: true });
+});
+
+// Serveur « limites » : mêmes base et e-mails, mais seuils de
+// production (pas de relèvement) pour tester le rate limiting.
+const limitsPort = 3319;
+const limitsBase = `http://127.0.0.1:${limitsPort}`;
+let limitsServer;
+before(async () => {
+  limitsServer = spawn(process.execPath, ['src/server.js'], {
+    cwd: root,
+    env: {
+      ...process.env, DATABASE_URL: databaseUrl, PORT: String(limitsPort),
+      MAIL_CAPTURE_FILE: mailCaptureFile, APP_BASE_URL: limitsBase,
+      SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', MAIL_FROM: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  for (let i = 0; i < 50; i += 1) {
+    try {
+      const res = await fetch(`${limitsBase}/api/health`);
+      if (res.ok) return;
+    } catch { /* pas encore prêt */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error('Le serveur de limites ne démarre pas.');
+});
+
+after(async () => {
+  limitsServer?.kill('SIGTERM');
 });
 
 const suffix = Date.now().toString(36);
@@ -545,12 +615,19 @@ test('sans SMTP : réponse neutre, aucun envoi, code de récupération intact', 
       } catch { /* pas encore prêt */ }
       await new Promise((r) => setTimeout(r, 200));
     }
-    const config = await (await fetch(`http://127.0.0.1:${port2}/api/auth/config`)).json();
+    const configRes = await fetch(`http://127.0.0.1:${port2}/api/auth/config`);
+    const csrf = configRes.headers.getSetCookie().find((c) => c.startsWith('csrf='))?.split(';')[0];
+    assert.ok(csrf, 'jeton CSRF posé par le 2e serveur');
+    const config = await configRes.json();
     assert.equal(config.emailResetAvailable, false);
 
     const before = (await capturedMails()).length;
     const res = await fetch(`http://127.0.0.1:${port2}/api/auth/forgot-password`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', Cookie: csrf,
+        'X-CSRF-Token': decodeURIComponent(csrf.split('=')[1]),
+      },
       body: JSON.stringify({ identifier: carol }),
     });
     assert.equal(res.status, 200);
@@ -1581,4 +1658,161 @@ test('interface : rail Material 3, puce de langue, vues Corbeille/Partagées et 
   assert.match(adminJs, /reset-email/);
   assert.match(adminJs, /renderStats/);
   assert.match(adminJs, /✉/);
+});
+
+test('CSRF : sans jeton, jeton forgé ou Origin étrangère → 403 ; avec jeton → 200', async () => {
+  const name = `csrf_${suffix}`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const noToken = await request('/api/auth/login', { method: 'POST', csrf: false, body: { username: name, password } });
+  assert.equal(noToken.status, 403);
+  assert.match(noToken.data.error, /jeton|token/i);
+  const forged = await request('/api/auth/login', { method: 'POST', csrf: 'wrong', body: { username: name, password } });
+  assert.equal(forged.status, 403);
+  const foreign = await request('/api/auth/login', {
+    method: 'POST', headers: { Origin: 'https://evil.example' }, body: { username: name, password },
+  });
+  assert.equal(foreign.status, 403);
+  const ok = await request('/api/auth/login', { method: 'POST', body: { username: name, password } });
+  assert.equal(ok.status, 200);
+  // Le front envoie bien le jeton sur ses requêtes mutantes.
+  const appJs = await (await fetch(`${base}/app.js`)).text();
+  assert.match(appJs, /X-CSRF-Token/);
+  const adminJs = await (await fetch(`${base}/admin.js`)).text();
+  assert.match(adminJs, /X-CSRF-Token/);
+});
+
+test('rate limiting : inscription limitée à 10/h par IP', async () => {
+  const ip = '203.0.113.10';
+  for (let i = 0; i < 10; i += 1) {
+    const res = await request('/api/auth/register', {
+      method: 'POST', baseUrl: limitsBase, headers: { 'X-Forwarded-For': ip },
+      body: { username: `rl_${suffix}_${i}`, password },
+    });
+    assert.equal(res.status, 201, `inscription ${i}`);
+  }
+  const blocked = await request('/api/auth/register', {
+    method: 'POST', baseUrl: limitsBase, headers: { 'X-Forwarded-For': ip },
+    body: { username: `rl_${suffix}_10`, password },
+  });
+  assert.equal(blocked.status, 429);
+  // Une autre IP n’est pas bloquée.
+  const other = await request('/api/auth/register', {
+    method: 'POST', baseUrl: limitsBase, headers: { 'X-Forwarded-For': '203.0.113.11' },
+    body: { username: `rl_${suffix}_autre`, password },
+  });
+  assert.equal(other.status, 201);
+});
+
+test('rate limiting : plafond global par IP sur les échecs de connexion', async () => {
+  const ip = '203.0.113.12';
+  for (let i = 0; i < 100; i += 1) {
+    const res = await request('/api/auth/login', {
+      method: 'POST', baseUrl: limitsBase, headers: { 'X-Forwarded-For': ip },
+      body: { username: `inexistant_${suffix}_${i}`, password: 'n-importe-quoi' },
+    });
+    assert.equal(res.status, 401, `tentative ${i}`);
+  }
+  const blocked = await request('/api/auth/login', {
+    method: 'POST', baseUrl: limitsBase, headers: { 'X-Forwarded-For': ip },
+    body: { username: `inexistant_${suffix}_100`, password: 'n-importe-quoi' },
+  });
+  assert.equal(blocked.status, 429);
+  // Une autre IP n’est pas bloquée (compte frais, mot de passe connu).
+  const fresh = await request('/api/auth/register', {
+    method: 'POST', baseUrl: limitsBase, headers: { 'X-Forwarded-For': '203.0.113.13' },
+    body: { username: `cap_${suffix}`, password },
+  });
+  assert.equal(fresh.status, 201);
+  const other = await request('/api/auth/login', {
+    method: 'POST', baseUrl: limitsBase, headers: { 'X-Forwarded-For': '203.0.113.13' },
+    body: { username: `cap_${suffix}`, password },
+  });
+  assert.equal(other.status, 200);
+});
+
+test('rate limiting : reset par lien limité à 20/15 min par IP', async () => {
+  const ip = '203.0.113.14';
+  for (let i = 0; i < 20; i += 1) {
+    const res = await request('/api/auth/reset-password-token', {
+      method: 'POST', baseUrl: limitsBase, headers: { 'X-Forwarded-For': ip },
+      body: { token: 'jeton-invalide', newPassword: 'mot-de-passe-valide' },
+    });
+    assert.equal(res.status, 400, `tentative ${i}`);
+  }
+  const blocked = await request('/api/auth/reset-password-token', {
+    method: 'POST', baseUrl: limitsBase, headers: { 'X-Forwarded-For': ip },
+    body: { token: 'jeton-invalide', newPassword: 'mot-de-passe-valide' },
+  });
+  assert.equal(blocked.status, 429);
+});
+
+test('session : expiration glissante, sans écriture quand elle est loin', async () => {
+  const name = `slide_${suffix}`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  const cookie = reg.cookie;
+  const userId = reg.data.user.id;
+  const expiresAt = async () => (await pool.query('SELECT expires_at FROM sessions WHERE user_id = $1', [userId])).rows[0].expires_at;
+
+  // Session qui expire dans 1 jour (< 7 jours) : prolongée à la requête.
+  await pool.query("UPDATE sessions SET expires_at = now() + interval '1 day' WHERE user_id = $1", [userId]);
+  const before = await expiresAt();
+  assert.equal((await request('/api/me', { cookie })).status, 200);
+  const after = await expiresAt();
+  assert.ok(new Date(after).getTime() - new Date(before).getTime() > 20 * 86400_000);
+
+  // Session loin de l’expiration : aucune écriture.
+  const steady = await expiresAt();
+  assert.equal((await request('/api/me', { cookie })).status, 200);
+  assert.equal(new Date(await expiresAt()).getTime(), new Date(steady).getTime());
+
+  // Session expirée : refusée.
+  await pool.query("UPDATE sessions SET expires_at = now() - interval '1 day' WHERE user_id = $1", [userId]);
+  assert.equal((await request('/api/me', { cookie })).status, 401);
+});
+
+test('session : cookie Secure, préfixe __Host- et HSTS en production', async () => {
+  const prodPort = 3318;
+  const prodBase = `http://127.0.0.1:${prodPort}`;
+  const prod = spawn(process.execPath, ['src/server.js'], {
+    cwd: root,
+    env: {
+      ...process.env, DATABASE_URL: databaseUrl, PORT: String(prodPort),
+      MAIL_CAPTURE_FILE: mailCaptureFile, APP_BASE_URL: 'https://notave.example',
+      SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', MAIL_FROM: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  try {
+    let ready = false;
+    for (let i = 0; i < 50; i += 1) {
+      try {
+        const res = await fetch(`${prodBase}/api/health`);
+        if (res.ok) { ready = true; break; }
+      } catch { /* pas encore prêt */ }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    assert.ok(ready, 'le serveur de production démarre');
+    const health = await fetch(`${prodBase}/api/health`);
+    assert.equal(health.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains');
+
+    const config = await fetch(`${prodBase}/api/auth/config`);
+    const csrf = config.headers.getSetCookie().find((c) => c.startsWith('csrf='))?.split(';')[0];
+    assert.ok(csrf, 'cookie CSRF posé en production');
+    const token = decodeURIComponent(csrf.split('=')[1]);
+    const reg = await fetch(`${prodBase}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: csrf, 'X-CSRF-Token': token },
+      body: JSON.stringify({ username: `prod_${suffix}`, password }),
+    });
+    assert.equal(reg.status, 201);
+    const cookies = reg.headers.getSetCookie();
+    const sid = cookies.find((c) => c.startsWith('__Host-sid='));
+    assert.ok(sid && sid.includes('Secure'), 'cookie de session __Host-sid avec Secure');
+    const csrfSet = cookies.find((c) => c.startsWith('csrf='));
+    assert.ok(!csrfSet || csrfSet.includes('Secure'), 'cookie CSRF Secure en production');
+  } finally {
+    prod.kill('SIGTERM');
+  }
 });

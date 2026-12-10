@@ -18,8 +18,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool, query } from './db.js';
 import { HttpError } from './auth.js';
-import { port, host } from './config.js';
-import { sendJson } from './http.js';
+import { port, host, cookieSecure } from './config.js';
+import { sendJson, ensureCsrfCookie, checkCsrf } from './http.js';
 import { requireUser } from './sessions.js';
 import { purgeExpiredTrash } from './notes.js';
 import { handleAuth } from './routes/auth.js';
@@ -51,6 +51,12 @@ const staticFiles = {
 async function handleApi(req, res, url) {
   const { pathname } = url;
 
+  // Toute requête mutante vers l’API exige un jeton CSRF valide
+  // (double-submit cookie + contrôle Origin) — y compris le login,
+  // sinon une page piégée pourrait connecter la victime au compte
+  // de l’attaquant (login CSRF). Les GET ne modifient rien.
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') checkCsrf(req);
+
   if (req.method === 'GET' && pathname === '/api/health') {
     await query('SELECT 1');
     return sendJson(res, 200, { ok: true });
@@ -61,7 +67,7 @@ async function handleApi(req, res, url) {
   if (pathname.startsWith('/api/admin/')) return handleAdmin(req, res, pathname);
 
   // Tout le reste exige une session valide.
-  const user = await requireUser(req);
+  const user = await requireUser(req, res);
   return handleNotes(req, res, url, user);
 }
 
@@ -69,6 +75,12 @@ const server = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'");
+  // HSTS en production (HTTPS) : le navigateur refuse ensuite tout
+  // accès en HTTP au domaine, ce qui protège le cookie de session.
+  if (cookieSecure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  // Le jeton CSRF est posé dès la première réponse, avant toute
+  // requête mutante du front (y compris l’écran de connexion).
+  ensureCsrfCookie(req, res);
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);

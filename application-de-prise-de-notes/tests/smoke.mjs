@@ -8,17 +8,40 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+let csrfCookie = '';
+let csrfToken = '';
+async function ensureCsrf() {
+  if (csrfToken) return;
+  const res = await fetch(`${base}/api/auth/config`);
+  for (const c of res.headers.getSetCookie()) {
+    const match = c.match(/^csrf=([^;]*)/);
+    if (match) { csrfCookie = `csrf=${match[1]}`; csrfToken = decodeURIComponent(match[1]); }
+  }
+  assert(csrfToken, 'jeton CSRF posé par le serveur');
+}
+
+function sessionCookieFrom(response) {
+  for (const c of response.headers.getSetCookie()) {
+    if (c.startsWith('sid=') || c.startsWith('__Host-sid=')) return c.split(';')[0];
+  }
+  return undefined;
+}
+
 async function request(path, { method = 'GET', body, cookie } = {}) {
+  const mutating = method !== 'GET' && method !== 'HEAD';
+  if (mutating) await ensureCsrf();
+  const cookies = [cookie, mutating ? csrfCookie : ''].filter(Boolean).join('; ');
   const response = await fetch(`${base}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
-      ...(cookie ? { Cookie: cookie } : {}),
+      ...(cookies ? { Cookie: cookies } : {}),
+      ...(mutating ? { 'X-CSRF-Token': csrfToken } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  return { response, data, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  return { response, data, cookie: sessionCookieFrom(response) };
 }
 
 const ownerReg = await request('/api/auth/register', { method: 'POST', body: { username: ownerName, password } });

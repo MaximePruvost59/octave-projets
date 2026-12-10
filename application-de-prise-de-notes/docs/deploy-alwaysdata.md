@@ -99,7 +99,7 @@ panneau alwaysdata, les étapes sont ci-dessous.
    |---|---|
    | `DATABASE_URL` | L’URL PostgreSQL de l’étape 2 |
    | `APP_BASE_URL` | `https://<compte>.alwaysdata.net` |
-   | `COOKIE_SECURE` | `true` (le site est en HTTPS) |
+   | `COOKIE_SECURE` | `true` (le site est en HTTPS) — depuis le lot 2, `Secure` est aussi imposé automatiquement quand `APP_BASE_URL` est en `https://` ; la variable reste une sécurité supplémentaire explicite |
    | `SMTP_HOST` | `smtp.bbox.fr` |
    | `SMTP_PORT` | `465` |
    | `SMTP_SECURE` | `true` |
@@ -112,6 +112,12 @@ panneau alwaysdata, les étapes sont ci-dessous.
    variables du site : elles ne servent qu’au seed, lancé une fois en
    SSH (étape 5). Après le premier seed, ne les laisse pas définies :
    chaque relance du seed réinitialiserait le mot de passe admin.
+
+   Le reverse-proxy d’alwaysdata supprime les en-têtes
+   `X-Forwarded-For` / `X-Real-IP` entrants et les repose avec la
+   vraie IP de l’utilisateur : les limitations de débit s’appuient
+   dessus pour identifier l’adresse réelle, sans risque de
+   contournement par un en-tête forgé.
 
 ## 5. Migrations et compte admin (en SSH)
 

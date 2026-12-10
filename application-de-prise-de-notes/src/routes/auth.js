@@ -15,8 +15,8 @@ import {
   hashSecret, normalizeRecoveryCode, tokenHash, verifySecret,
 } from '../auth.js';
 import { sendPasswordResetEmail, smtpConfigured } from '../mailer.js';
-import { readJson, sendJson, parseCookies, sessionCookie } from '../http.js';
-import { checkAuthRate, recordAuthFailure, clearAuthFailures, forgotAllowed } from '../rate-limit.js';
+import { readJson, sendJson, sessionToken, sessionCookie, appendSetCookie } from '../http.js';
+import { checkAuthRate, recordAuthFailure, clearAuthFailures, forgotAllowed, checkRegisterRate, checkResetTokenRate } from '../rate-limit.js';
 import { createSession, requireUser, publicUser } from '../sessions.js';
 import { appBaseUrl, resetTokenMinutes } from '../config.js';
 import { acceptLanguage, normalizeLanguage, serverT, userLanguage } from '../i18n.js';
@@ -25,6 +25,7 @@ import { normalizeColor } from '../colors.js';
 export async function handleAuth(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/auth/register') {
     const input = await readJson(req);
+    checkRegisterRate(req);
     const lang = normalizeLanguage(input.language) || acceptLanguage(req);
     const username = cleanUsername(input.username, lang);
     const password = cleanPassword(input.password, lang);
@@ -143,6 +144,7 @@ export async function handleAuth(req, res, pathname) {
 
   if (req.method === 'POST' && pathname === '/api/auth/reset-password-token') {
     const input = await readJson(req);
+    checkResetTokenRate(req);
     const newPassword = cleanPassword(input.newPassword);
     const token = typeof input.token === 'string' ? input.token : '';
     const invalid = () => new HttpError(400, serverT(acceptLanguage(req), 'error.resetTokenInvalid'));
@@ -168,20 +170,20 @@ export async function handleAuth(req, res, pathname) {
   }
 
   if (req.method === 'POST' && pathname === '/api/auth/logout') {
-    const token = parseCookies(req).sid;
+    const token = sessionToken(req);
     if (token) await query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash(token)]);
-    res.setHeader('Set-Cookie', sessionCookie('', 0));
+    appendSetCookie(res, sessionCookie('', 0));
     return sendJson(res, 200, { ok: true });
   }
 
-  const user = await requireUser(req);
+  const user = await requireUser(req, res);
 
   // Sessions actives : liste des sessions valides du compte, avec
   // indication de la session courante. La session courante ne peut
   // pas être fermée depuis cette liste (c’est la déconnexion qui
   // s’en charge) : cela évite de se déconnecter par accident.
   if (req.method === 'GET' && pathname === '/api/auth/sessions') {
-    const token = parseCookies(req).sid;
+    const token = sessionToken(req);
     const { rows } = await query(
       `SELECT id, created_at, expires_at, token_hash FROM sessions
        WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC`,
@@ -199,7 +201,7 @@ export async function handleAuth(req, res, pathname) {
 
   const sessionMatch = pathname.match(/^\/api\/auth\/sessions\/(\d+)$/);
   if (sessionMatch && req.method === 'DELETE') {
-    const token = parseCookies(req).sid;
+    const token = sessionToken(req);
     const { rows } = await query(
       'SELECT id, token_hash FROM sessions WHERE id = $1 AND user_id = $2',
       [sessionMatch[1], user.id],
@@ -232,7 +234,7 @@ export async function handleAuth(req, res, pathname) {
       }
     }
     await query('DELETE FROM users WHERE id = $1', [user.id]);
-    res.setHeader('Set-Cookie', sessionCookie('', 0));
+    appendSetCookie(res, sessionCookie('', 0));
     return sendJson(res, 200, { ok: true });
   }
 
@@ -248,7 +250,7 @@ export async function handleAuth(req, res, pathname) {
       [await hashSecret(newPassword), user.id],
     );
     // Les autres sessions sont invalidées, la session courante reste ouverte.
-    const token = parseCookies(req).sid;
+    const token = sessionToken(req);
     await query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [user.id, tokenHash(token)]);
     await query('DELETE FROM password_reset_tokens WHERE user_id = $1', [user.id]);
     return sendJson(res, 200, { ok: true });

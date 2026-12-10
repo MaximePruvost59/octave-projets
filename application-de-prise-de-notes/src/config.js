@@ -15,14 +15,17 @@ export function resolveHost(env = process.env) {
 
 export const host = resolveHost();
 
-// À passer à « true » derrière HTTPS : le cookie de session devient Secure.
-export const cookieSecure = process.env.COOKIE_SECURE === 'true';
-
-export const sessionDays = Number(process.env.SESSION_DAYS || 30);
-
 // Base des liens envoyés par e-mail (reset) ; sans slash final pour
 // pouvoir concaténer « /reset-password?... » sans doublon.
 export const appBaseUrl = (process.env.APP_BASE_URL || `http://localhost:${port}`).replace(/\/+$/, '');
+
+// Cookie de session Secure : forcé dès que l’application est servie
+// en HTTPS (APP_BASE_URL en https://), la variable COOKIE_SECURE
+// restant une sécurité supplémentaire explicite. En local (http),
+// le cookie reste non Secure pour que le développement fonctionne.
+export const cookieSecure = process.env.COOKIE_SECURE === 'true' || appBaseUrl.startsWith('https://');
+
+export const sessionDays = Number(process.env.SESSION_DAYS || 30);
 
 // Durée de vie d’un lien de réinitialisation par e-mail : 1 heure,
 // comme indiqué dans l’e-mail (gabarit Material 3 validé).

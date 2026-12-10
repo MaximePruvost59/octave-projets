@@ -277,7 +277,7 @@ test('i18n serveur : chaque clé a une traduction fr et en différente', () => {
     'error.usernameRequired', 'error.usernameFormat', 'error.emailInvalid', 'error.passwordMin',
     'error.emailTaken', 'error.usernameTaken', 'error.accountTaken', 'error.invalidCredentials', 'error.accountDisabled',
     'error.recoveryInvalid', 'error.routeNotFound', 'error.pageNotFound', 'error.internal',
-    'error.tooManyAttempts', 'error.requestTooLarge', 'error.jsonInvalid', 'error.loginRequired',
+    'error.tooManyAttempts', 'error.csrfInvalid', 'error.requestTooLarge', 'error.jsonInvalid', 'error.loginRequired',
     'error.adminOnly', 'error.resetTokenInvalid', 'error.currentPasswordWrong', 'error.passwordWrong',
     'error.titleInvalid', 'error.bodyInvalid', 'error.pinInvalid', 'error.tagInvalid',
     'error.tagsInvalid', 'error.tagsTooMany', 'error.noteEmpty', 'error.noteNotFound',
