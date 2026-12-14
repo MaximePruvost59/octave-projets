@@ -78,6 +78,12 @@ export function matchesSearch(note, queryText) {
 }
 
 // Export des notes accessibles (hors corbeille, filtré par la route).
+// JSON : export complet, images embarquées en base64 avec leurs
+// métadonnées (la route les charge et les attache à chaque note).
+// Markdown : le corps garde ses références lisibles
+// ![légende](notave-image:<id>) ; les binaires ne sont pas embarqués
+// dans le .md, qui resterait illisible et énorme — l’export JSON
+// est la copie complète et restaurable.
 export function buildExport(notes, format, exportedAt = new Date(), language = 'fr') {
   if (format === 'json') {
     return JSON.stringify({
@@ -86,6 +92,7 @@ export function buildExport(notes, format, exportedAt = new Date(), language = '
         id: n.id, title: n.title, body: n.body, tags: n.tags || [],
         pinned: n.pinned, relation: n.relation, ownerUsername: n.ownerUsername,
         createdAt: n.createdAt, updatedAt: n.updatedAt,
+        images: n.images || [],
       })),
     }, null, 2) + '\n';
   }
@@ -160,6 +167,11 @@ export function noteRow(row) {
     relation: row.relation,
     sharedWith: row.shared_with || [],
     tags: row.tags || [],
+    // Vignette de couverture des cartes : première image référencée
+    // dans le Markdown qui existe encore (voir NOTE_SELECT), et
+    // nombre d’images attachées pour le badge. Jamais le binaire.
+    coverImageId: row.cover_image_id ? Number(row.cover_image_id) : null,
+    imageCount: Number(row.image_count || 0),
     deletedAt: row.deleted_at || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -189,5 +201,11 @@ export const NOTE_SELECT = `
               FROM note_shares ns JOIN users su ON su.id = ns.user_id
               WHERE ns.note_id = n.id), '[]'::json) AS shared_with,
     COALESCE((SELECT json_agg(nt.tag ORDER BY nt.tag) FROM note_tags nt
-              WHERE nt.note_id = n.id), '[]'::json) AS tags
+              WHERE nt.note_id = n.id), '[]'::json) AS tags,
+    (SELECT ni.id
+       FROM regexp_matches(n.body, 'notave-image:([0-9]{1,18})', 'g')
+         WITH ORDINALITY AS m(ref, ord)
+       JOIN note_images ni ON ni.id = m.ref[1]::bigint AND ni.note_id = n.id
+      ORDER BY m.ord LIMIT 1) AS cover_image_id,
+    (SELECT count(*)::int FROM note_images ni WHERE ni.note_id = n.id) AS image_count
   FROM notes n JOIN users owner ON owner.id = n.owner_id`;

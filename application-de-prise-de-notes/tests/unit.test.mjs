@@ -380,6 +380,8 @@ test('i18n serveur : chaque clé a une traduction fr et en différente', () => {
     'error.roleInvalid', 'error.cannotDemoteSelf', 'error.noEmailForReset',
     'error.smtpNotConfigured', 'error.sessionCurrent', 'error.sessionNotFound',
     'session.device', 'session.browserUnknown', 'session.osUnknown',
+    'error.imageNotFound', 'error.imageTypeInvalid', 'error.imageTooLarge',
+    'error.imageEmpty', 'error.imagesTooMany', 'error.imageAltInvalid',
     'forgot.neutral', 'export.title', 'export.untitled', 'export.sharedBy', 'export.tags', 'export.updated',
   ]) {
     const fr = serverT('fr', key, { max: 10, date: '2026-12-08', username: 'alice', tags: 'x' });
@@ -452,6 +454,8 @@ test('i18n front : parité des clés fr/en, aucune clé manquante', () => {
     'color.pastel', 'nav.notes', 'nav.admin', 'settings.sessions',
     'settings.themeAuto', 'editor.mdCodeText', 'editor.mdLinkUrl', 'editor.mdLabel',
     'notes.totalOne', 'notes.totalOther',
+    'editor.imagesCountOne', 'editor.imagesCountOther',
+    'notes.imageBadgeOne', 'notes.imageBadgeOther',
   ]);
   for (const key of frKeys) {
     if (!identicalAllowed.has(key)) assert.notEqual(FRONT_STRINGS.en[key], FRONT_STRINGS.fr[key], key);
@@ -613,6 +617,7 @@ test('i18n : aucune chaîne française codée en dur hors dictionnaires', () => 
     '../src/notes.js', '../src/auth.js', '../src/db.js', '../src/migrate.js',
     '../src/seed-admin.js', '../src/mailer.js',
     '../src/routes/auth.js', '../src/routes/admin.js', '../src/routes/notes.js',
+    '../src/images.js', '../src/routes/images.js',
   ]) {
     let source = readFileSync(path.join(root, file), 'utf8');
     if (file.endsWith('mailer.js')) {
@@ -1209,4 +1214,102 @@ test('coquille : libellés du rail tiennent dans la barre étroite', () => {
   assert.doesNotMatch(css, /admin-topbar/);
   // L’avatar du rail admin est un lien : pas de soulignement.
   assert.match(css, /\.avatar\s*\{[^}]*text-decoration:\s*none/);
+});
+
+import {
+  sniffImageType, cleanImageFilename, cleanAltText, imageMarkdownRef,
+  imageRefIds, stripImageRefs, replaceImageAlt, MAX_IMAGE_BYTES,
+} from '../src/images.js';
+import { parseImageRefs } from '../public/markdown.js';
+
+// Signatures minimales des formats acceptés (magic bytes + remplissage).
+const PNG_BYTES = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32),
+]);
+const JPEG_BYTES = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32)]);
+const GIF_BYTES = Buffer.concat([Buffer.from('GIF89a', 'latin1'), Buffer.alloc(32)]);
+const WEBP_BYTES = Buffer.concat([
+  Buffer.from('RIFF', 'latin1'), Buffer.alloc(4), Buffer.from('WEBP', 'latin1'), Buffer.alloc(16),
+]);
+
+test('images : type détecté par les magic bytes, jamais par le nom', () => {
+  assert.equal(sniffImageType(PNG_BYTES), 'image/png');
+  assert.equal(sniffImageType(JPEG_BYTES), 'image/jpeg');
+  assert.equal(sniffImageType(GIF_BYTES), 'image/gif');
+  assert.equal(sniffImageType(WEBP_BYTES), 'image/webp');
+  // Fichiers déguisés : HTML, SVG (script possible), exécutable, texte.
+  assert.equal(sniffImageType(Buffer.from('<!doctype html><script>alert(1)</script>')), null);
+  assert.equal(sniffImageType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')), null);
+  assert.equal(sniffImageType(Buffer.concat([Buffer.from([0x4d, 0x5a]), Buffer.alloc(64)])), null);
+  assert.equal(sniffImageType(Buffer.from('RIFFxxxxAVI ')), null); // RIFF mais pas WebP
+  assert.equal(sniffImageType(Buffer.alloc(0)), null);
+  assert.equal(sniffImageType('pas un buffer'), null);
+  assert.equal(MAX_IMAGE_BYTES, 10 * 1024 * 1024);
+});
+
+test('images : nom de fichier et texte alternatif nettoyés', () => {
+  assert.equal(cleanImageFilename('../../etc/passwd.png'), 'passwd.png');
+  assert.equal(cleanImageFilename('C:\\photos\\chat "mignon".jpg'), 'chat mignon.jpg');
+  assert.equal(cleanImageFilename(''), '');
+  assert.equal(cleanImageFilename(undefined), '');
+  assert.equal(cleanAltText('  Un   chat\n[très] mignon '), 'Un chat très mignon');
+  assert.equal(cleanAltText(undefined), '');
+  assert.throws(() => cleanAltText('x'.repeat(501)), /500/);
+  assert.throws(() => cleanAltText(42), /invalide/);
+});
+
+test('images : références Markdown, retrait et légende', () => {
+  assert.equal(imageMarkdownRef({ id: 7, altText: 'Chat' }), '![Chat](notave-image:7)');
+  const body = 'Intro\n\n![Chat](notave-image:7)\n\nMilieu ![Chien](notave-image:8) fin\n\n![Chat bis](notave-image:7)';
+  assert.deepEqual(imageRefIds(body), [7, 8, 7]);
+  assert.deepEqual(parseImageRefs(body), [
+    { alt: 'Chat', id: 7 }, { alt: 'Chien', id: 8 }, { alt: 'Chat bis', id: 7 },
+  ]);
+  const stripped = stripImageRefs(body, 7);
+  assert.ok(!stripped.includes('notave-image:7'));
+  assert.ok(stripped.includes('![Chien](notave-image:8)'));
+  assert.ok(!/\n{3,}/.test(stripped));
+  assert.equal(
+    replaceImageAlt(body, 8, 'Chien roux'),
+    body.replace('![Chien](notave-image:8)', '![Chien roux](notave-image:8)'),
+  );
+  assert.equal(stripImageRefs('sans image', 7), 'sans image');
+});
+
+test('markdown : image en figure pleine largeur avec légende, inline, extrait', () => {
+  const html = renderMarkdown('Avant\n\n![Batterie installée](notave-image:12)\n\nAprès', { noteId: 34 });
+  assert.match(html, /<figure class="note-figure"><img src="\/api\/notes\/34\/images\/12" alt="Batterie installée"/);
+  assert.match(html, /<figcaption>Batterie installée<\/figcaption>/);
+  const inline = renderMarkdown('Voir ![chat](notave-image:5) ici', { noteId: 9 });
+  assert.match(inline, /<img class="note-inline-img" src="\/api\/notes\/9\/images\/5" alt="chat"/);
+  // Sans note ouverte, pas d’URL construite : la référence reste du texte.
+  assert.doesNotMatch(renderMarkdown('![chat](notave-image:5)'), /<img/);
+  // Aucune image distante ni data: URI rendue (pas de pixel de suivi).
+  assert.doesNotMatch(renderMarkdown('![x](https://exemple.fr/pixel.png)', { noteId: 9 }), /<img/);
+  assert.doesNotMatch(renderMarkdown('![x](data:image/png;base64,AAAA)', { noteId: 9 }), /<img/);
+  // Légende échappée : pas d’injection via le texte alternatif.
+  const evil = renderMarkdown('![<script>alert(1)</script>](notave-image:5)', { noteId: 9 });
+  assert.doesNotMatch(evil, /<script>/);
+  assert.equal(plainTextExcerpt('Texte\n\n![Chat](notave-image:7)\n\nSuite'), 'Texte Suite');
+});
+
+test('export JSON : images embarquées en base64, Markdown en références', () => {
+  const note = {
+    id: 1, title: 'Chat', body: '![Chat](notave-image:7)', tags: [], pinned: false,
+    relation: 'owner', ownerUsername: 'alice',
+    createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-02T00:00:00Z',
+    images: [{
+      id: 7, filename: 'chat.png', altText: 'Chat', mimeType: 'image/png',
+      byteSize: 4, dataBase64: Buffer.from([1, 2, 3, 4]).toString('base64'),
+    }],
+  };
+  const parsed = JSON.parse(buildExport([note], 'json', new Date('2026-12-08T12:00:00Z')));
+  assert.equal(parsed.notes[0].images[0].dataBase64, 'AQIDBA==');
+  assert.equal(parsed.notes[0].images[0].altText, 'Chat');
+  const md = buildExport([note], 'md', new Date('2026-12-08T12:00:00Z'));
+  assert.ok(md.includes('![Chat](notave-image:7)'));
+  assert.ok(!md.includes('AQIDBA=='));
+  // Sans images attachées, le champ reste présent et vide.
+  const bare = JSON.parse(buildExport([{ ...note, images: undefined }], 'json'));
+  assert.deepEqual(bare.notes[0].images, []);
 });

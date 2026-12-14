@@ -28,7 +28,8 @@ info:
     Limitations de débit (compteurs en mémoire, par instance) :
     inscription 10/h par IP, échecs d'authentification 20/15 min par
     IP+compte et 100/15 min par IP, reset par lien 20/15 min par IP,
-    demande de reset par e-mail 5/15 min par IP+identifiant.
+    demande de reset par e-mail 5/15 min par IP+identifiant,
+    upload d'images 30/h par compte+IP (10 Mio maximum par image).
 servers:
   - url: https://notave.alwaysdata.net
     description: Production (alwaysdata)
@@ -41,6 +42,7 @@ tags:
   - name: Notes
   - name: Corbeille
   - name: Partage
+  - name: Images
   - name: Admin
 paths:
   /api/health:
@@ -765,7 +767,11 @@ paths:
     get:
       tags: [Notes]
       summary: Exporter mes notes
-      description: Notes propres et partagées, corbeille exclue.
+      description: |
+        Notes propres et partagées, corbeille exclue. L'export JSON est
+        complet : images embarquées en base64 (champ `images` de chaque
+        note). L'export Markdown garde les références lisibles
+        `![légende](notave-image:<id>)`, sans les binaires.
       operationId: exportNotes
       security:
         - session: []
@@ -1218,6 +1224,350 @@ paths:
                     type: boolean
                     example: true
 
+  /api/notes/images:
+    post:
+      tags: [Images]
+      summary: Créer une note avec sa première image
+      description: |
+        Corps binaire brut de l'image (pas de multipart). Métadonnées en
+        en-têtes percent-encodés : `X-Notave-Filename`, `X-Notave-Alt`
+        (texte alternatif / légende) et `X-Notave-Title` (titre de la
+        note). La note est créée avec la référence Markdown
+        `![légende](notave-image:<id>)` comme corps, en une transaction.
+        Formats acceptés d'après les magic bytes (le Content-Type
+        déclaré n'est jamais cru) : JPEG, PNG, WebP, GIF ; SVG refusé.
+        10 Mio maximum, 30 uploads par heure et par compte+IP.
+      operationId: createNoteWithImage
+      security:
+        - session: []
+      parameters:
+        - name: X-Notave-Filename
+          in: header
+          schema:
+            type: string
+          description: Nom de fichier d'origine, percent-encodé.
+        - name: X-Notave-Alt
+          in: header
+          schema:
+            type: string
+            maxLength: 500
+          description: Texte alternatif / légende, percent-encodé.
+        - name: X-Notave-Title
+          in: header
+          schema:
+            type: string
+            maxLength: 200
+          description: Titre de la note créée, percent-encodé.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Note et image créées.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  note:
+                    $ref: '#/components/schemas/Note'
+                  image:
+                    $ref: '#/components/schemas/NoteImage'
+        '400':
+          description: Fichier vide, titre ou texte alternatif invalide.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Jeton CSRF invalide ou absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Image de plus de 10 Mio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Format non accepté (magic bytes différents de JPEG, PNG, WebP, GIF).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Trop d'uploads (30 par heure et par compte+IP).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/notes/{id}/images:
+    get:
+      tags: [Images]
+      summary: Lister les images d'une note
+      description: |
+        Métadonnées uniquement, jamais les binaires. Propriétaire ou
+        destinataire d'un partage ; 404 neutre sinon.
+      operationId: listNoteImages
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+      responses:
+        '200':
+          description: Images de la note, par ordre d'ajout.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  images:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NoteImage'
+        '404':
+          description: Note introuvable ou inaccessible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags: [Images]
+      summary: Ajouter une image à une note
+      description: |
+        Corps binaire brut, métadonnées en en-têtes percent-encodés
+        `X-Notave-Filename` et `X-Notave-Alt`. Propriétaire ou
+        destinataire d'un partage (comme l'édition). Formats d'après
+        les magic bytes : JPEG, PNG, WebP, GIF ; SVG refusé. 10 Mio
+        maximum, 50 images maximum par note, 30 uploads par heure et
+        par compte+IP. La réponse donne l'identifiant à référencer
+        dans le Markdown : `![légende](notave-image:<id>)`.
+      operationId: uploadNoteImage
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+        - name: X-Notave-Filename
+          in: header
+          schema:
+            type: string
+          description: Nom de fichier d'origine, percent-encodé.
+        - name: X-Notave-Alt
+          in: header
+          schema:
+            type: string
+            maxLength: 500
+          description: Texte alternatif / légende, percent-encodé.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Image ajoutée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  image:
+                    $ref: '#/components/schemas/NoteImage'
+        '400':
+          description: Fichier vide, texte alternatif invalide ou plafond de 50 images atteint.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Jeton CSRF invalide ou absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Note introuvable ou inaccessible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Image de plus de 10 Mio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Format non accepté (magic bytes différents de JPEG, PNG, WebP, GIF).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Trop d'uploads (30 par heure et par compte+IP).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/notes/{id}/images/{imageId}:
+    get:
+      tags: [Images]
+      summary: Lire le binaire d'une image
+      description: |
+        Propriétaire (y compris note en corbeille) ou destinataire
+        d'un partage (note active) ; 404 neutre sinon, 401 sans
+        session. Servi avec le type détecté par les magic bytes,
+        `X-Content-Type-Options: nosniff`, une CSP `default-src
+        'none'; sandbox` et un cache privé court.
+      operationId: getNoteImage
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+        - name: imageId
+          in: path
+          required: true
+          description: Identifiant de l'image.
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Binaire de l'image.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Image introuvable ou inaccessible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      tags: [Images]
+      summary: Modifier le texte alternatif d'une image
+      description: |
+        Met à jour la légende et la référence Markdown dans le corps
+        de la note (état précédent versé à l'historique). Propriétaire
+        ou destinataire d'un partage.
+      operationId: updateNoteImageAlt
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+        - name: imageId
+          in: path
+          required: true
+          description: Identifiant de l'image.
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                altText:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Image et note mises à jour.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  image:
+                    $ref: '#/components/schemas/NoteImage'
+                  note:
+                    $ref: '#/components/schemas/Note'
+        '400':
+          description: Texte alternatif invalide.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Jeton CSRF invalide ou absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Note ou image introuvable ou inaccessible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Images]
+      summary: Retirer une image d'une note
+      description: |
+        Suppression réelle du binaire et retrait de la référence
+        Markdown du corps, en une transaction (état précédent versé à
+        l'historique). Propriétaire ou destinataire d'un partage.
+      operationId: deleteNoteImage
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/NoteId'
+        - name: imageId
+          in: path
+          required: true
+          description: Identifiant de l'image.
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Image retirée, note mise à jour.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  note:
+                    $ref: '#/components/schemas/Note'
+        '403':
+          description: Jeton CSRF invalide ou absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Note ou image introuvable ou inaccessible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/admin/users:
     get:
       tags: [Admin]
@@ -1590,7 +1940,9 @@ components:
           type: string
         body:
           type: string
-          description: Contenu Markdown brut de la note.
+          description: |
+            Contenu Markdown brut de la note. Les images y sont des
+            références `![légende](notave-image:<id>)`, jamais du base64.
         pinned:
           type: boolean
         tags:
@@ -1627,6 +1979,15 @@ components:
           type: string
           format: date-time
           nullable: true
+        coverImageId:
+          type: integer
+          nullable: true
+          description: |
+            Première image référencée dans le corps qui existe encore
+            (vignette de couverture des cartes), ou null.
+        imageCount:
+          type: integer
+          description: Nombre d'images attachées à la note.
     NoteInput:
       type: object
       properties:
@@ -1662,6 +2023,33 @@ components:
           type: array
           items:
             type: string
+        createdAt:
+          type: string
+          format: date-time
+    NoteImage:
+      type: object
+      description: Métadonnées d'une image de note, jamais le binaire.
+      properties:
+        id:
+          type: integer
+        noteId:
+          type: integer
+        mimeType:
+          type: string
+          enum: [image/jpeg, image/png, image/webp, image/gif]
+          description: Type détecté par les magic bytes à l'upload.
+        filename:
+          type: string
+          description: Nom de fichier d'origine, nettoyé.
+        altText:
+          type: string
+          description: Texte alternatif, qui sert de légende dans l'aperçu.
+        byteSize:
+          type: integer
+        url:
+          type: string
+          description: URL de lecture du binaire (session et accès à la note requis).
+          example: /api/notes/12/images/34
         createdAt:
           type: string
           format: date-time

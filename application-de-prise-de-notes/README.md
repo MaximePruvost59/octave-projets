@@ -22,6 +22,7 @@ Version autonome de **Notave**, l’application de notes au fedora : interface w
 - **Export** des notes accessibles (hors corbeille) en **Markdown** ou **JSON** téléchargeable, partages inclus avec leur propriétaire, depuis les paramètres (« Mes données »)
 - **Éditeur** : barre d’outils Markdown visible aussi sur mobile, titre non tronqué (grandit avec le contenu), **compteur de mots et de caractères** et heure de dernière sauvegarde ; l’aperçu Markdown léger (titres, gras/italique, listes, cases à cocher cliquables, liens sûrs ; tout HTML injecté est échappé) reste disponible
 - **Barre d’outils Markdown** dans l’éditeur : gras, italique, barré, titres H1/H2/H3, listes à puces et numérotées, tâches, lien, code en ligne, bloc de code, citation et séparateur ; elle enveloppe la sélection ou insère un texte à remplacer, et rebascule en Édition depuis l’aperçu
+- **Images dans les notes** : bouton **Image** de la barre Markdown, dialogue d’ajout (choix de fichier ou glisser-déposer, texte alternatif qui sert de légende), coller direct dans l’éditeur, glisser-déposer sur la note, bandeau « Images de la note » (vignettes, légende modifiable, plein écran, retrait), rendu pleine largeur avec légende dans l’aperçu et vignette de couverture sur les cartes de la liste. Le Markdown ne contient qu’une référence `![légende](notave-image:<id>)` ; le binaire vit en base PostgreSQL (`bytea`, migration 011), donc il suit la note dans le partage, la corbeille (purge en cascade) et les sauvegardes de la base. JPEG, PNG, WebP et GIF acceptés d’après les magic bytes (SVG refusé, fichiers déguisés refusés), 10 Mio maximum par image, 50 images maximum par note, 30 uploads par heure et par compte ; les photos HEIC sont converties en JPEG côté client quand le navigateur sait les décoder. Une image n’est servie qu’avec une session ayant accès à la note. L’export JSON embarque les images en base64 ; l’export Markdown garde les références lisibles
 - **Historique des versions** : état précédent conservé avant chaque modification de contenu (20 versions maximum par note, sauvegardes d’une même session d’écriture regroupées), restauration réversible, accessible au propriétaire et aux destinataires du partage
 - **Sauvegarde automatique** pendant l’écriture (debounce ~800 ms) avec indicateur d’état ; le bouton « Enregistrer » reste disponible et une erreur réseau ne perd pas le texte
 - **Corbeille** : suppression douce, restauration, suppression définitive, purge automatique après 30 jours ; les notes en corbeille sont exclues des listes, de la recherche et des partages
@@ -47,7 +48,10 @@ application-de-prise-de-notes/
 │   ├── 005_versions_and_tag_case.sql  # historique des versions, étiquettes en minuscules
 │   ├── 006_language.sql            # langue préférée du compte (fr/en, défaut fr)
 │   ├── 007_color.sql               # couleur source du compte (10 couleurs, défaut bordeaux)
-│   └── 008_colors_pastels.sql      # 5 couleurs pastel : 15 couleurs au total
+│   ├── 008_colors_pastels.sql      # 5 couleurs pastel : 15 couleurs au total
+│   ├── 009_sessions_user_agent.sql # user-agent des sessions (identification)
+│   ├── 010_temp_password.sql       # mot de passe temporaire admin (48 h)
+│   └── 011_note_images.sql         # images des notes en bytea (références notave-image:<id>)
 ├── public/               # Interface Material 3 (HTML/CSS/JS, sans build)
 │   ├── index.html        # Application
 │   ├── admin.html        # Panel d’administration (/admin)
@@ -65,6 +69,7 @@ application-de-prise-de-notes/
 │   ├── sessions.js       # Sessions serveur (jeton haché) et gardes d’accès
 │   ├── rate-limit.js     # Limitations anti-abus en mémoire
 │   ├── notes.js          # Domaine notes : validation, étiquettes, corbeille
+│   ├── images.js         # Domaine images : magic bytes, références Markdown, légendes
 │   ├── auth.js           # Hachage scrypt, codes de récupération, validation
 │   ├── mailer.js         # Envoi SMTP (reset par e-mail et notification de partage, fr/en selon la langue du compte), inactif sans configuration ; gabarit Material 3 (bandeau bordeaux, bouton d’action, lien complet, validité 1 heure, mode sombre)
 │   ├── i18n.js           # Chaînes serveur fr/en, langue du compte, Accept-Language
@@ -75,7 +80,8 @@ application-de-prise-de-notes/
 │   └── routes/
 │       ├── auth.js       # /api/auth/* : comptes, reset par code ou e-mail
 │       ├── admin.js      # /api/admin/* : gestion des utilisateurs
-│       └── notes.js      # Notes, corbeille, étiquettes, partages
+│       ├── notes.js      # Notes, corbeille, étiquettes, partages
+│       └── images.js     # Images des notes : upload, lecture contrôlée, retrait
 └── tests/
     ├── unit.test.mjs     # Tests unitaires (auth, codes de récupération)
     ├── app.test.mjs      # Tests d’intégration HTTP contre un vrai PostgreSQL

@@ -2001,3 +2001,333 @@ test('session : cookie Secure, préfixe __Host- et HSTS en production', async ()
     prod.kill('SIGTERM');
   }
 });
+
+// --- Images dans les notes -------------------------------------------------
+// PNG 1x1 valide (signature + IHDR/IDAT/IEND), JPEG/GIF/WebP minimaux
+// par signature : le serveur ne décode pas, il détecte le type réel.
+const PNG_1PX = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+  'base64',
+);
+const JPEG_MIN = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64), Buffer.from([0xff, 0xd9])]);
+
+async function uploadImage(pathname, {
+  cookie, bytes = PNG_1PX, filename = 'chat.png', alt = 'Un chat',
+  csrf = true, baseUrl = base, headers = {},
+} = {}) {
+  let csrfHeader = '';
+  let csrfCookie = '';
+  if (csrf) {
+    const found = await getCsrf(baseUrl);
+    csrfCookie = found.cookie;
+    csrfHeader = csrf === 'wrong' ? 'jeton-forge' : found.token;
+  }
+  const cookies = [cookie, csrfCookie].filter(Boolean).join('; ');
+  const response = await fetch(`${baseUrl}${pathname}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      ...(cookies ? { Cookie: cookies } : {}),
+      ...(csrf ? { 'X-CSRF-Token': csrfHeader } : {}),
+      'X-Notave-Filename': encodeURIComponent(filename),
+      'X-Notave-Alt': encodeURIComponent(alt),
+      ...headers,
+    },
+    body: bytes,
+  });
+  const data = await response.json().catch(() => ({}));
+  return { status: response.status, data, headers: response.headers };
+}
+
+test('images : upload propriétaire, lecture, liste, couverture et export', async () => {
+  const cookie = await registerUser(`imgowner_${suffix}z`);
+  const created = await request('/api/notes', {
+    method: 'POST', cookie, body: { title: 'Avec image', body: 'Avant' },
+  });
+  const id = created.data.note.id;
+  assert.equal(created.data.note.coverImageId, null);
+  assert.equal(created.data.note.imageCount, 0);
+
+  const up = await uploadImage(`/api/notes/${id}/images`, { cookie });
+  assert.equal(up.status, 201, JSON.stringify(up.data));
+  const image = up.data.image;
+  assert.equal(image.mimeType, 'image/png');
+  assert.equal(image.filename, 'chat.png');
+  assert.equal(image.altText, 'Un chat');
+  assert.equal(image.byteSize, PNG_1PX.length);
+  assert.equal(image.url, `/api/notes/${id}/images/${image.id}`);
+  assert.equal(image.data, undefined, 'jamais le binaire dans les métadonnées');
+
+  // Référence insérée dans le corps, comme le fait le front.
+  const patched = await request(`/api/notes/${id}`, {
+    method: 'PATCH', cookie,
+    body: { title: 'Avec image', body: `Avant\n\n![Un chat](notave-image:${image.id})\n\nAprès` },
+  });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.data.note.coverImageId, image.id);
+  assert.equal(patched.data.note.imageCount, 1);
+
+  // Liste des notes : couverture et compteur, sans binaire.
+  const list = await request('/api/notes', { cookie });
+  const listed = list.data.mine.find((n) => n.id === id);
+  assert.equal(listed.coverImageId, image.id);
+  assert.equal(listed.imageCount, 1);
+
+  // Bandeau : métadonnées de la note.
+  const strip = await request(`/api/notes/${id}/images`, { cookie });
+  assert.equal(strip.status, 200);
+  assert.deepEqual(strip.data.images.map((i) => i.id), [image.id]);
+
+  // Lecture du binaire : type sûr, nosniff, CSP stricte, cache privé.
+  const bin = await fetch(`${base}${image.url}`, { headers: { Cookie: cookie } });
+  assert.equal(bin.status, 200);
+  assert.equal(bin.headers.get('content-type'), 'image/png');
+  assert.equal(bin.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(bin.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(bin.headers.get('cache-control'), /private/);
+  assert.match(bin.headers.get('content-disposition'), /chat\.png/);
+  assert.deepEqual(Buffer.from(await bin.arrayBuffer()), PNG_1PX);
+
+  // Export JSON complet (base64), export Markdown en référence lisible.
+  const json = await (await fetch(`${base}/api/notes/export?format=json`, {
+    headers: { Cookie: cookie },
+  })).json();
+  const exported = json.notes.find((n) => n.id === id);
+  assert.equal(exported.images.length, 1);
+  assert.equal(exported.images[0].dataBase64, PNG_1PX.toString('base64'));
+  assert.equal(exported.images[0].altText, 'Un chat');
+  const md = await (await fetch(`${base}/api/notes/export?format=md`, {
+    headers: { Cookie: cookie },
+  })).text();
+  assert.ok(md.includes(`![Un chat](notave-image:${image.id})`));
+  assert.ok(!md.includes(PNG_1PX.toString('base64')));
+});
+
+test('images : refus sans session, sans CSRF, formats interdits, taille', async () => {
+  const cookie = await registerUser(`imgguard_${suffix}z`);
+  const created = await request('/api/notes', {
+    method: 'POST', cookie, body: { title: 'Gardée', body: 'Texte' },
+  });
+  const id = created.data.note.id;
+  const up = await uploadImage(`/api/notes/${id}/images`, { cookie });
+  assert.equal(up.status, 201);
+  const imageId = up.data.image.id;
+
+  // Sans session : upload et lecture refusés.
+  assert.equal((await uploadImage(`/api/notes/${id}/images`, {})).status, 401);
+  assert.equal((await fetch(`${base}/api/notes/${id}/images/${imageId}`)).status, 401);
+  assert.equal((await request(`/api/notes/${id}/images`)).status, 401);
+
+  // CSRF absent ou forgé : 403, même avec une session valide.
+  assert.equal((await uploadImage(`/api/notes/${id}/images`, { cookie, csrf: false })).status, 403);
+  assert.equal((await uploadImage(`/api/notes/${id}/images`, { cookie, csrf: 'wrong' })).status, 403);
+  assert.equal((await request(`/api/notes/${id}/images/${imageId}`, {
+    method: 'DELETE', cookie, csrf: false,
+  })).status, 403);
+
+  // Formats interdits et fichiers déguisés : le nom et le type
+  // déclaré ne comptent pas, seuls les magic bytes décident.
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  assert.equal((await uploadImage(`/api/notes/${id}/images`, {
+    cookie, bytes: svg, filename: 'chat.png',
+  })).status, 415);
+  const html = Buffer.from('<!doctype html><script>alert(1)</script>');
+  assert.equal((await uploadImage(`/api/notes/${id}/images`, {
+    cookie, bytes: html, filename: 'photo.jpg',
+  })).status, 415);
+  assert.equal((await uploadImage(`/api/notes/${id}/images`, {
+    cookie, bytes: Buffer.alloc(0),
+  })).status, 400);
+
+  // Un JPEG nommé .png est accepté et servi comme JPEG (type réel).
+  const jpeg = await uploadImage(`/api/notes/${id}/images`, {
+    cookie, bytes: JPEG_MIN, filename: 'photo.png', alt: 'Photo',
+  });
+  assert.equal(jpeg.status, 201);
+  assert.equal(jpeg.data.image.mimeType, 'image/jpeg');
+
+  // Limite de taille : 10 Mio + 1 octet refusé, rien n’est stocké.
+  const tooBig = Buffer.concat([PNG_1PX, Buffer.alloc(10 * 1024 * 1024)]);
+  assert.equal((await uploadImage(`/api/notes/${id}/images`, {
+    cookie, bytes: tooBig, filename: 'grosse.png',
+  })).status, 413);
+  const strip = await request(`/api/notes/${id}/images`, { cookie });
+  assert.equal(strip.data.images.length, 2);
+});
+
+test('images : partage, tiers sans accès, révocation', async () => {
+  const ownerCookie = await registerUser(`imgshare_${suffix}z`);
+  const guestName = `imgguest_${suffix}z`;
+  const guestCookie = await registerUser(guestName);
+  const strangerCookie = await registerUser(`imgstranger_${suffix}z`);
+  const created = await request('/api/notes', {
+    method: 'POST', cookie: ownerCookie, body: { title: 'Partagée', body: 'Texte' },
+  });
+  const id = created.data.note.id;
+  const up = await uploadImage(`/api/notes/${id}/images`, { cookie: ownerCookie });
+  const imageId = up.data.image.id;
+  const url = `/api/notes/${id}/images/${imageId}`;
+
+  // Tiers sans accès : 404 neutre partout, aucun oracle d’existence.
+  assert.equal((await fetch(`${base}${url}`, { headers: { Cookie: strangerCookie } })).status, 404);
+  assert.equal((await request(`/api/notes/${id}/images`, { cookie: strangerCookie })).status, 404);
+  assert.equal((await uploadImage(`/api/notes/${id}/images`, { cookie: strangerCookie })).status, 404);
+  assert.equal((await request(url, { method: 'DELETE', cookie: strangerCookie })).status, 404);
+
+  // Partage : le destinataire lit, liste et ajoute comme il édite.
+  const share = await request(`/api/notes/${id}/shares`, {
+    method: 'POST', cookie: ownerCookie, body: { username: guestName },
+  });
+  assert.equal(share.status, 201);
+  assert.equal((await fetch(`${base}${url}`, { headers: { Cookie: guestCookie } })).status, 200);
+  assert.equal((await request(`/api/notes/${id}/images`, { cookie: guestCookie })).status, 200);
+  const guestUp = await uploadImage(`/api/notes/${id}/images`, {
+    cookie: guestCookie, filename: 'invite.png', alt: 'Par l’invité',
+  });
+  assert.equal(guestUp.status, 201);
+
+  // Révocation : l’accès aux images tombe avec celui à la note.
+  const guestId = share.data.user.id;
+  assert.equal((await request(`/api/notes/${id}/shares/${guestId}`, {
+    method: 'DELETE', cookie: ownerCookie,
+  })).status, 200);
+  assert.equal((await fetch(`${base}${url}`, { headers: { Cookie: guestCookie } })).status, 404);
+});
+
+test('images : légende modifiable, retrait réel et référence nettoyée', async () => {
+  const cookie = await registerUser(`imgedit_${suffix}z`);
+  const created = await request('/api/notes', {
+    method: 'POST', cookie, body: { title: 'Édition', body: 'Début' },
+  });
+  const id = created.data.note.id;
+  const up = await uploadImage(`/api/notes/${id}/images`, { cookie });
+  const imageId = up.data.image.id;
+  await request(`/api/notes/${id}`, {
+    method: 'PATCH', cookie,
+    body: { title: 'Édition', body: `Début\n\n![Un chat](notave-image:${imageId})\n\nFin` },
+  });
+
+  // PATCH légende : colonne et référence Markdown synchronisées.
+  const patched = await request(`/api/notes/${id}/images/${imageId}`, {
+    method: 'PATCH', cookie, body: { altText: 'Chat roux [détail]' },
+  });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.data.image.altText, 'Chat roux détail');
+  assert.ok(patched.data.note.body.includes(`![Chat roux détail](notave-image:${imageId})`));
+
+  // Retrait : binaire supprimé, référence retirée, couverture effacée.
+  const removed = await request(`/api/notes/${id}/images/${imageId}`, {
+    method: 'DELETE', cookie,
+  });
+  assert.equal(removed.status, 200);
+  assert.ok(!removed.data.note.body.includes('notave-image:'));
+  assert.ok(removed.data.note.body.includes('Début'));
+  assert.ok(removed.data.note.body.includes('Fin'));
+  assert.equal(removed.data.note.coverImageId, null);
+  assert.equal(removed.data.note.imageCount, 0);
+  assert.equal((await fetch(`${base}/api/notes/${id}/images/${imageId}`, {
+    headers: { Cookie: cookie },
+  })).status, 404);
+  assert.deepEqual((await request(`/api/notes/${id}/images`, { cookie })).data.images, []);
+  const { rows } = await pool.query('SELECT count(*)::int AS c FROM note_images WHERE id = $1', [imageId]);
+  assert.equal(rows[0].c, 0);
+});
+
+test('images : corbeille, restauration et purge définitive', async () => {
+  const ownerCookie = await registerUser(`imgtrash_${suffix}z`);
+  const guestName = `imgtrashguest_${suffix}z`;
+  const guestCookie = await registerUser(guestName);
+  const created = await request('/api/notes', {
+    method: 'POST', cookie: ownerCookie, body: { title: 'Corbeille', body: 'Texte' },
+  });
+  const id = created.data.note.id;
+  const up = await uploadImage(`/api/notes/${id}/images`, { cookie: ownerCookie });
+  const imageId = up.data.image.id;
+  const url = `/api/notes/${id}/images/${imageId}`;
+  await request(`/api/notes/${id}`, {
+    method: 'PATCH', cookie: ownerCookie,
+    body: { title: 'Corbeille', body: `Texte\n\n![Un chat](notave-image:${imageId})` },
+  });
+  await request(`/api/notes/${id}/shares`, {
+    method: 'POST', cookie: ownerCookie, body: { username: guestName },
+  });
+
+  // Corbeille : le propriétaire voit encore l’image (vignette,
+  // restauration intacte), le destinataire non.
+  assert.equal((await request(`/api/notes/${id}`, { method: 'DELETE', cookie: ownerCookie })).status, 200);
+  assert.equal((await fetch(`${base}${url}`, { headers: { Cookie: ownerCookie } })).status, 200);
+  assert.equal((await fetch(`${base}${url}`, { headers: { Cookie: guestCookie } })).status, 404);
+  const trash = await request('/api/trash', { cookie: ownerCookie });
+  assert.equal(trash.data.notes.find((n) => n.id === id).coverImageId, imageId);
+
+  // Restauration : tout revient, partage compris.
+  assert.equal((await request(`/api/notes/${id}/restore`, {
+    method: 'POST', cookie: ownerCookie, body: {},
+  })).status, 200);
+  assert.equal((await fetch(`${base}${url}`, { headers: { Cookie: guestCookie } })).status, 200);
+
+  // Purge définitive : la note et ses images disparaissent (cascade).
+  await request(`/api/notes/${id}`, { method: 'DELETE', cookie: ownerCookie });
+  assert.equal((await request(`/api/notes/${id}/permanent`, {
+    method: 'DELETE', cookie: ownerCookie,
+  })).status, 200);
+  assert.equal((await fetch(`${base}${url}`, { headers: { Cookie: ownerCookie } })).status, 404);
+  const { rows } = await pool.query(
+    'SELECT count(*)::int AS c FROM note_images WHERE note_id = $1', [id],
+  );
+  assert.equal(rows[0].c, 0);
+});
+
+test('images : création de note avec première image', async () => {
+  const cookie = await registerUser(`imgnew_${suffix}z`);
+  const res = await uploadImage('/api/notes/images', {
+    cookie, filename: 'premiere.png', alt: 'Première',
+    headers: { 'X-Notave-Title': encodeURIComponent('Note photo') },
+  });
+  assert.equal(res.status, 201, JSON.stringify(res.data));
+  assert.equal(res.data.note.title, 'Note photo');
+  assert.equal(res.data.note.body, `![Première](notave-image:${res.data.image.id})`);
+  assert.equal(res.data.note.coverImageId, res.data.image.id);
+  assert.equal((await fetch(`${base}${res.data.image.url}`, {
+    headers: { Cookie: cookie },
+  })).status, 200);
+});
+
+test('images : rate limiting des uploads (serveur limites)', async () => {
+  const ip = '203.0.113.77';
+  const reg = await request('/api/auth/register', {
+    method: 'POST', baseUrl: limitsBase,
+    headers: { 'X-Forwarded-For': ip },
+    body: { username: `imgrate_${suffix}z`, password },
+  });
+  assert.equal(reg.status, 201);
+  const created = await request('/api/notes', {
+    method: 'POST', cookie: reg.cookie, baseUrl: limitsBase,
+    headers: { 'X-Forwarded-For': ip },
+    body: { title: 'Limites', body: 'Texte' },
+  });
+  const id = created.data.note.id;
+  let last;
+  for (let i = 0; i < 31; i += 1) {
+    last = await uploadImage(`/api/notes/${id}/images`, {
+      cookie: reg.cookie, baseUrl: limitsBase, headers: { 'X-Forwarded-For': ip },
+    });
+    if (i < 30) assert.equal(last.status, 201, `upload ${i + 1}`);
+  }
+  assert.equal(last.status, 429);
+});
+
+test('interface : images servies (bouton, bandeau, dialogue, visionneuse)', async () => {
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /id="addImageBtn"/);
+  assert.match(html, /id="imgStrip"/);
+  assert.match(html, /id="imageDialog"/);
+  assert.match(html, /id="imageFileInput"[^>]*accept="image\/jpeg,image\/png,image\/webp,image\/gif/);
+  assert.match(html, /id="lightbox"/);
+  const app = await (await fetch(`${base}/app.js`)).text();
+  assert.match(app, /notave-image:/);
+  assert.match(app, /addEventListener\('paste'/);
+  assert.match(app, /createImageBitmap/); // conversion HEIC côté client
+  const md = await (await fetch(`${base}/markdown.js`)).text();
+  assert.match(md, /note-figure/);
+});

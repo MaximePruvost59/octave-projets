@@ -93,7 +93,27 @@ if (req.method === 'GET' && pathname === '/api/notes/export') {
      ORDER BY (n.owner_id = $1) DESC, n.pinned DESC, n.updated_at DESC`,
     [user.id],
   );
-  const body = buildExport(rows.map(noteRow), format, new Date(), userLanguage(user));
+  const notes = rows.map(noteRow);
+  if (format === 'json' && notes.length) {
+    // Export complet : binaires embarqués en base64, rattachés à
+    // leur note. Chargés uniquement pour le JSON, jamais pour les
+    // listes ni pour l’export Markdown (références lisibles).
+    const { rows: imageRows } = await query(
+      `SELECT id, note_id, mime_type, filename, alt_text, byte_size, data
+         FROM note_images WHERE note_id = ANY($1::bigint[]) ORDER BY note_id, id`,
+      [notes.map((n) => n.id)],
+    );
+    const byNote = new Map(notes.map((n) => [n.id, n]));
+    for (const n of notes) n.images = [];
+    for (const img of imageRows) {
+      byNote.get(Number(img.note_id))?.images.push({
+        id: Number(img.id), filename: img.filename || '', altText: img.alt_text || '',
+        mimeType: img.mime_type, byteSize: Number(img.byte_size),
+        dataBase64: img.data.toString('base64'),
+      });
+    }
+  }
+  const body = buildExport(notes, format, new Date(), userLanguage(user));
   const day = new Date().toISOString().slice(0, 10);
   res.writeHead(200, {
     'Content-Type': format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8',

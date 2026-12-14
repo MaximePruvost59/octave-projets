@@ -20,7 +20,10 @@ panneau alwaysdata, les étapes sont ci-dessous.
   données : installe les dépendances avec `npm ci --omit=dev` (la
   devDependency `embedded-postgres`, utilisée uniquement par les tests,
   est lourde et inutile en production).
-- **Sauvegardes conservées 3 jours** sur le gratuit.
+- **Sauvegardes conservées 3 jours** sur le gratuit. Les images des
+  notes vivent en base (`bytea`, migration 011) : elles sont donc
+  couvertes par ces sauvegardes, mais comptent dans le giga partagé
+  ci-dessus (10 Mio maximum par image, 50 par note).
 - **Compte suspendu si tu ne te connectes pas au panneau
   d’administration pendant 120 jours** (la première année) : pense à
   t’y reconnecter de temps en temps.

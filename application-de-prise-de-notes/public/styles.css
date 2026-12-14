@@ -427,3 +427,101 @@ dialog::backdrop { background: var(--scrim); }
   .editor-card { padding: 18px; }
   .editor-head .btn { padding: 9px 13px; }
 }
+
+/* Images dans les notes (maquette validée le 2026-12-14). */
+/* Vignette de couverture sur les cartes de la liste */
+.note .card-thumb { margin: -20px -20px 12px; border-radius: 16px 16px 0 0; overflow: hidden;
+  aspect-ratio: 16/9; background: var(--surface-container-high); }
+.note .card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.note .image-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+  border-radius: 999px; font-size: .78rem; font-weight: 700; margin: 0 0 10px;
+  background: var(--primary-container); color: var(--on-primary-container); }
+/* Bouton Image de la barre Markdown, mis en avant */
+.md-toolbar .md-btn.md-image { display: inline-flex; align-items: center; gap: 6px;
+  background: var(--primary-container); color: var(--on-primary-container); padding: 6px 14px; }
+.md-toolbar .md-btn.md-image:hover { background: var(--primary-container); filter: brightness(.97); }
+.img-hint { display: flex; align-items: center; gap: 8px; font-size: .8rem;
+  color: var(--on-surface-variant); margin: 10px 2px 0; line-height: 1.45; }
+.img-hint svg { flex: none; }
+/* Bandeau de gestion des images de la note, sous la barre d'outils */
+.img-strip { margin-top: 14px; border: 1px solid var(--outline-variant); border-radius: 20px;
+  padding: 14px 16px; background: var(--surface-container-low); }
+.img-strip-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.img-strip-head strong { font-size: .92rem; }
+.img-strip-head .img-count { font-size: .78rem; font-weight: 700; padding: 3px 10px;
+  border-radius: 999px; background: var(--primary-container); color: var(--on-primary-container); }
+.img-strip-head .btn { margin-left: auto; }
+.img-strip-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.img-item { display: flex; gap: 14px; align-items: flex-start;
+  background: var(--surface-container-lowest); border: 1px solid var(--outline-variant);
+  border-radius: 16px; padding: 10px; }
+.img-item .thumb { width: 104px; height: 78px; flex: none; border-radius: 12px; object-fit: cover;
+  background: var(--surface-container-high); cursor: zoom-in; }
+.img-item .img-fields { flex: 1 1 200px; min-width: 0; }
+.img-item .img-name { font-size: .85rem; font-weight: 600; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.img-item .img-size { font-size: .76rem; color: var(--on-surface-variant); margin: 1px 0 8px; }
+.img-item label { display: block; font-size: .72rem; font-weight: 700; letter-spacing: .03em;
+  text-transform: uppercase; color: var(--on-surface-variant); margin-bottom: 4px; }
+.img-item input[type="text"] { width: 100%; box-sizing: border-box; border: 1px solid var(--outline-variant);
+  border-radius: 10px; background: var(--surface); color: var(--on-surface);
+  padding: 8px 11px; font-size: .88rem; }
+.img-item input[type="text"]:focus { border-color: var(--primary); outline: 1px solid var(--primary); }
+.img-item .img-acts { display: flex; flex-direction: column; gap: 2px; flex: none; }
+.img-item .img-orphan { font-size: .78rem; font-weight: 700; color: var(--error); }
+/* Image rendue dans l'aperçu Markdown */
+.md-preview figure.note-figure { margin: 1em 0; }
+.md-preview figure.note-figure img { display: block; max-width: 100%; max-height: 560px;
+  width: auto; margin: 0 auto; border-radius: 20px; cursor: zoom-in; box-shadow: var(--shadow); }
+.md-preview figure.note-figure figcaption { text-align: center; font-size: .83rem;
+  color: var(--on-surface-variant); margin-top: 8px; line-height: 1.45; }
+.md-preview img.note-inline-img { max-width: 100%; border-radius: 14px; vertical-align: middle; cursor: zoom-in; }
+.md-preview .img-missing { border: 1px dashed var(--error); color: var(--error);
+  border-radius: 14px; padding: 14px 16px; font-size: .88rem; text-align: center; }
+/* Glisser-déposer sur la carte éditeur */
+.editor-card { position: relative; }
+.drop-overlay { position: absolute; inset: 8px; z-index: 20; border: 2px dashed var(--primary);
+  border-radius: 22px; background: var(--primary-container); color: var(--on-primary-container);
+  opacity: .94; display: none; place-items: center; text-align: center; padding: 24px;
+  pointer-events: none; }
+.drop-overlay.show { display: grid; }
+.drop-overlay strong { font-size: 1.15rem; display: block; margin-bottom: 4px; }
+.drop-overlay span { font-size: .88rem; }
+/* Dialogue d'ajout d'image */
+.dropzone { border: 2px dashed var(--outline); border-radius: 20px; padding: 18px;
+  text-align: center; background: var(--surface-container-lowest); margin-top: 16px; }
+.dropzone.dragging { border-color: var(--primary); background: var(--primary-container);
+  color: var(--on-primary-container); }
+.dropzone-icon { width: 48px; height: 48px; border-radius: 16px; background: var(--primary-container);
+  color: var(--on-primary-container); display: grid; place-items: center; margin: 0 auto 8px; }
+.dropzone p { margin: 0 0 4px; font-weight: 600; }
+.dropzone .dropzone-formats { font-size: .8rem; font-weight: 400; margin-bottom: 14px; line-height: 1.5; }
+.img-pending { display: flex; gap: 14px; align-items: center; margin-top: 14px;
+  background: var(--surface-container-lowest); border: 1px solid var(--outline-variant);
+  border-radius: 16px; padding: 10px; }
+.img-pending img { width: 104px; height: 78px; border-radius: 12px; object-fit: cover;
+  flex: none; background: var(--surface-container-high); }
+.img-pending .img-pending-who { flex: 1; min-width: 0; display: grid; }
+.img-pending .img-pending-who strong { font-size: .9rem; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.image-alt-field { margin-top: 16px; }
+/* Visionneuse plein écran */
+.lightbox { position: fixed; inset: 0; z-index: 100; background: #120a0c; display: flex;
+  flex-direction: column; padding: calc(14px + env(safe-area-inset-top, 0px)) 16px
+  calc(18px + env(safe-area-inset-bottom, 0px)); }
+.lightbox-bar { display: flex; align-items: center; gap: 8px; color: #fff; }
+.lightbox-name { font-size: .9rem; font-weight: 600; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.lightbox-btn { color: #fff; text-decoration: none; display: inline-flex;
+  align-items: center; justify-content: center; }
+.lightbox-btn:hover { background: rgba(255, 255, 255, .16); }
+.lightbox figure { flex: 1; min-height: 0; margin: 12px 0 0; display: flex;
+  flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.lightbox figure img { max-width: 100%; max-height: calc(100dvh - 170px);
+  border-radius: 16px; object-fit: contain; }
+.lightbox figcaption { color: rgba(255, 255, 255, .85); font-size: .9rem;
+  text-align: center; line-height: 1.5; max-width: 640px; }
+@media (max-width: 640px) {
+  .img-item { flex-wrap: wrap; }
+  .img-item .thumb { width: 84px; height: 63px; }
+}

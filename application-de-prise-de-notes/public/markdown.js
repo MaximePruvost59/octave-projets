@@ -55,7 +55,30 @@ function replaceMarkdownLinks(text, replacer) {
   return out;
 }
 
-function renderInline(escaped) {
+/**
+ * Références d’images de notes : `![légende](notave-image:<id>)`.
+ * Le binaire vit côté serveur (table note_images) et n’est servi
+ * qu’avec une session ayant accès à la note ; le rendu construit
+ * donc l’URL de l’API à partir de l’identifiant de la note ouverte.
+ * Aucune autre source d’image n’est rendue : une URL distante ou un
+ * data: URI dans le Markdown reste du texte (pas de pixel de suivi,
+ * CSP img-src 'self' de toute façon).
+ */
+const IMAGE_REF = /!\[([^\]]*)\]\(notave-image:(\d{1,18})\)/g;
+
+export function parseImageRefs(source) {
+  const refs = [];
+  for (const match of String(source ?? '').matchAll(IMAGE_REF)) {
+    refs.push({ alt: match[1], id: Number(match[2]) });
+  }
+  return refs;
+}
+
+function imageUrl(noteId, imageId) {
+  return `/api/notes/${noteId}/images/${imageId}`;
+}
+
+function renderInline(escaped, noteId = null) {
   // Code inline d’abord, mis de côté pour ne pas y appliquer le reste.
   // Le marqueur porte un nonce aléatoire par rendu : une séquence
   // littérale « NUL + chiffres + NUL » dans le corps ne peut plus
@@ -68,6 +91,13 @@ function renderInline(escaped) {
   });
   out = replaceMarkdownLinks(out,
     (label, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+  // Images inline (référence au milieu d’un paragraphe) : rendues
+  // après les liens, dont le motif ne reconnaît pas notave-image:.
+  // Le texte est déjà échappé, l’alt est donc sûr en attribut.
+  if (noteId) {
+    out = out.replace(IMAGE_REF, (_, alt, id) =>
+      `<img class="note-inline-img" src="${imageUrl(noteId, id)}" alt="${alt}" data-image-id="${id}" loading="lazy" tabindex="0" role="button">`);
+  }
   out = out
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/__([^_]+)__/g, '<strong>$1</strong>')
@@ -329,6 +359,9 @@ export function plainTextExcerpt(source) {
       .replace(/^\s*>\s?/, '')
       .replace(/^\s*(?:[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+)/, '')
       .replace(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/, '');
+    // Références d’images : retirées de l’extrait (la vignette de
+    // couverture montre déjà l’image sur la carte).
+    text = text.replace(IMAGE_REF, '');
     // Liens [texte](url) : parenthèses équilibrées acceptées dans
     // l’URL, comme dans le rendu (voir replaceMarkdownLinks).
     text = replaceMarkdownLinks(text, (label) => label);
@@ -345,7 +378,8 @@ export function plainTextExcerpt(source) {
   return out.join(' ').trim();
 }
 
-export function renderMarkdown(source) {
+export function renderMarkdown(source, options = {}) {
+  const noteId = options.noteId || null;
   const lines = String(source ?? '').split('\n');
   const html = [];
   let list = null; // 'ul' | 'ol' | null
@@ -372,34 +406,51 @@ export function renderMarkdown(source) {
     if (heading) {
       closeList();
       const level = heading[1].length + 2; // # -> h3 dans le dialogue
-      html.push(`<h${level}>${renderInline(escapeHtml(heading[2]))}</h${level}>`);
+      html.push(`<h${level}>${renderInline(escapeHtml(heading[2]), noteId)}</h${level}>`);
       continue;
     }
     if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { closeList(); html.push('<hr>'); continue; }
+
+    // Image seule sur sa ligne : figure pleine largeur, légende =
+    // texte alternatif (maquette). Sans note ouverte (noteId absent)
+    // ou si le fichier a été retiré, le front remplace l’image en
+    // erreur par un encadré d’erreur (onerror délégué).
+    const figure = line.trim().match(/^!\[([^\]]*)\]\(notave-image:(\d{1,18})\)$/);
+    if (figure) {
+      closeList();
+      const alt = escapeHtml(figure[1]);
+      if (noteId) {
+        const caption = figure[1] ? '<figcaption>' + alt + '</figcaption>' : '';
+        html.push(`<figure class="note-figure"><img src="${imageUrl(noteId, figure[2])}" alt="${alt}" data-image-id="${figure[2]}" loading="lazy" tabindex="0" role="button">${caption}</figure>`);
+      } else {
+        html.push(`<p>${escapeHtml(line)}</p>`);
+      }
+      continue;
+    }
 
     const task = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
     if (task) {
       if (list !== 'ul') { closeList(); html.push('<ul class="md-tasks">'); list = 'ul'; }
       const checked = task[1].toLowerCase() === 'x';
-      html.push(`<li class="md-task"><label><input type="checkbox" data-line="${index}"${checked ? ' checked' : ''}> ${renderInline(escapeHtml(task[2]))}</label></li>`);
+      html.push(`<li class="md-task"><label><input type="checkbox" data-line="${index}"${checked ? ' checked' : ''}> ${renderInline(escapeHtml(task[2]), noteId)}</label></li>`);
       continue;
     }
     const bullet = line.match(/^\s*[-*]\s+(.*)$/);
     if (bullet) {
       if (list !== 'ul') { closeList(); html.push('<ul>'); list = 'ul'; }
-      html.push(`<li>${renderInline(escapeHtml(bullet[1]))}</li>`);
+      html.push(`<li>${renderInline(escapeHtml(bullet[1]), noteId)}</li>`);
       continue;
     }
     const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
     if (numbered) {
       if (list !== 'ol') { closeList(); html.push('<ol>'); list = 'ol'; }
-      html.push(`<li>${renderInline(escapeHtml(numbered[1]))}</li>`);
+      html.push(`<li>${renderInline(escapeHtml(numbered[1]), noteId)}</li>`);
       continue;
     }
     const quote = line.match(/^>\s?(.*)$/);
     if (quote) {
       closeList();
-      html.push(`<blockquote>${renderInline(escapeHtml(quote[1]))}</blockquote>`);
+      html.push(`<blockquote>${renderInline(escapeHtml(quote[1]), noteId)}</blockquote>`);
       continue;
     }
     // Tableau : ligne d’en-tête avec pipes, suivie d’une ligne de
@@ -412,7 +463,7 @@ export function renderMarkdown(source) {
       if (separator && separator.length === headerCells.length) {
         closeList();
         const alignAttr = (align) => (align === 'left' ? '' : ` style="text-align:${align}"`);
-        const renderRow = (cells, tag) => `<tr>${cells.map((c, i) => `<${tag}${alignAttr(separator[i] || 'left')}>${renderInline(escapeHtml(c))}</${tag}>`).join('')}</tr>`;
+        const renderRow = (cells, tag) => `<tr>${cells.map((c, i) => `<${tag}${alignAttr(separator[i] || 'left')}>${renderInline(escapeHtml(c), noteId)}</${tag}>`).join('')}</tr>`;
         const rows = [];
         let j = index + 2;
         while (j < lines.length && lines[j].trim() && lines[j].includes('|')) {
@@ -425,7 +476,7 @@ export function renderMarkdown(source) {
       }
     }
     closeList();
-    html.push(`<p>${renderInline(escapeHtml(line))}</p>`);
+    html.push(`<p>${renderInline(escapeHtml(line), noteId)}</p>`);
   }
   if (inCode) html.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
   closeList();

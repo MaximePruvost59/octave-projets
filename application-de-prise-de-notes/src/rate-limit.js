@@ -34,6 +34,7 @@ const WINDOW_1H = 60 * 60_000;
 // (tests : la suite inscrit beaucoup de comptes depuis une seule IP).
 const REGISTER_PER_HOUR = Number(process.env.RATE_LIMIT_REGISTER_PER_HOUR || 10);
 const RESET_TOKEN_PER_15M = Number(process.env.RATE_LIMIT_RESET_TOKEN_PER_15M || 20);
+const IMAGE_UPLOADS_PER_HOUR = Number(process.env.RATE_LIMIT_IMAGE_UPLOADS_PER_HOUR || 30);
 const AUTH_PER_USER_15M = 20;
 const AUTH_GLOBAL_PER_15M = 100;
 
@@ -110,4 +111,17 @@ export function forgotAllowed(req, identifier) {
   }
   entry.count += 1;
   return entry.count <= 5;
+}
+
+// Uploads d’images : 30 par heure et par compte+IP. Chaque image
+// peut peser 10 Mio en base : sans plafond, un compte (ou un compte
+// compromis) remplirait le stockage de l’offre gratuite. Le seuil
+// est surchargeable par l’environnement, comme l’inscription.
+const imageUploads = new Map();
+export function checkImageUploadRate(req, userId, language) {
+  const key = `${clientIp(req)}:${userId}`;
+  if (overLimit(imageUploads, key, IMAGE_UPLOADS_PER_HOUR, WINDOW_1H)) {
+    throw new HttpError(429, serverT(language || acceptLanguage(req), 'error.tooManyAttempts'));
+  }
+  recordFailure(imageUploads, key, WINDOW_1H);
 }

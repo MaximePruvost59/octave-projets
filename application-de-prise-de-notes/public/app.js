@@ -9,7 +9,7 @@
  * Le helper api() est dupliqué dans admin.js à dessein : deux pages
  * indépendantes, pas de module partagé à charger.
  */
-import { renderMarkdown, applyMarkdownAction, markdownActionStates, plainTextExcerpt } from '/markdown.js';
+import { renderMarkdown, applyMarkdownAction, markdownActionStates, plainTextExcerpt, parseImageRefs } from '/markdown.js';
 import {
   applyStaticI18n, getLanguage, hasStoredLanguage, localeFor, normalizeLanguage, setLanguage as setI18nLanguage,
   storeLanguage, storedLanguage, t,
@@ -148,6 +148,7 @@ async function applyLanguage(lang, { save = true } = {}) {
   refreshEditorControls();
   renderEditingTags();
   renderSharedWith();
+  renderImageStrip();
   renderColorSwatches();
   renderThemeSeg();
   // Re-rendu synchrone des listes à partir des données déjà chargées,
@@ -389,6 +390,20 @@ function showAuth() {
 function noteCard(note) {
   const article = document.createElement('article');
   article.className = 'note';
+  // Vignette de couverture (maquette) : première image référencée
+  // dans le Markdown, servie par l’API avec la session. Si elle ne
+  // charge pas (retirée entre-temps), la carte reste sans vignette.
+  if (note.coverImageId) {
+    const thumb = document.createElement('div');
+    thumb.className = 'card-thumb';
+    const img = document.createElement('img');
+    img.src = `/api/notes/${note.id}/images/${note.coverImageId}`;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => thumb.remove());
+    thumb.append(img);
+    article.append(thumb);
+  }
   const pin = document.createElement('span');
   pin.className = 'pin';
   pin.textContent = note.pinned ? '📌' : '';
@@ -409,7 +424,16 @@ function noteCard(note) {
     chip.textContent = tag;
     tags.append(chip);
   }
-  article.append(pin, title, body, tags, meta);
+  article.append(pin, title, body);
+  if (note.imageCount) {
+    const badge = document.createElement('span');
+    badge.className = 'image-badge';
+    badge.textContent = note.imageCount === 1
+      ? t('notes.imageBadgeOne')
+      : t('notes.imageBadgeOther', { count: note.imageCount });
+    article.append(badge);
+  }
+  article.append(tags, meta);
   article.addEventListener('click', () => openEditor(note));
   return article;
 }
@@ -526,6 +550,17 @@ async function loadNotes() {
 function trashCard(note) {
   const article = document.createElement('article');
   article.className = 'note';
+  if (note.coverImageId) {
+    const thumb = document.createElement('div');
+    thumb.className = 'card-thumb';
+    const img = document.createElement('img');
+    img.src = `/api/notes/${note.id}/images/${note.coverImageId}`;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => thumb.remove());
+    thumb.append(img);
+    article.append(thumb);
+  }
   const title = document.createElement('h3');
   title.textContent = note.title || t('notes.untitled');
   const body = document.createElement('p');
@@ -732,7 +767,7 @@ async function saveNote() {
 // de saisie est masqué et le rendu s’affiche à la place.
 let previewOpen = false;
 function renderPreview() {
-  $('notePreview').innerHTML = renderMarkdown($('noteBody').value)
+  $('notePreview').innerHTML = renderMarkdown($('noteBody').value, { noteId: editing?.id })
     || `<p class="muted">${t('editor.previewEmpty')}</p>`;
 }
 function setPreview(open) {
@@ -792,6 +827,420 @@ $('mdToolbar').addEventListener('click', (event) => {
   body.setSelectionRange(result.selectionStart, result.selectionEnd);
   updateMdToolbarState();
   markDirty();
+});
+
+// Images dans les notes (maquette validée) : bouton Image de la
+// barre Markdown, dialogue d’ajout (choix de fichier ou
+// glisser-déposer, texte alternatif = légende), coller direct dans
+// l’éditeur, glisser-déposer sur la carte, bandeau « Images de la
+// note » (vignettes, légende modifiable, plein écran, retrait) et
+// visionneuse. Le Markdown ne contient qu’une référence
+// ![légende](notave-image:<id>) ; le binaire est envoyé en corps
+// brut à l’API, qui détecte le type réel par les magic bytes.
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+let editingImages = [];
+let pendingImage = null; // { blob, name, objectUrl }
+let imageCursorPos = null;
+
+function formatBytes(bytes) {
+  const units = getLanguage() === 'en' ? ['B', 'KB', 'MB'] : ['o', 'Ko', 'Mo'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+  const shown = unit === 0 ? String(value) : value.toFixed(value >= 10 ? 0 : 1).replace('.', getLanguage() === 'en' ? '.' : ',');
+  return `${shown} ${units[unit]}`;
+}
+
+function defaultAltFromName(name) {
+  return (name || '').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 500);
+}
+
+function cleanAltClient(value) {
+  return String(value || '').replace(/\s+/g, ' ').replace(/[\[\]]/g, '').trim().slice(0, 500);
+}
+
+async function apiBinary(path, blob, headers = {}) {
+  const match = document.cookie.match(/(?:^|; )csrf=([^;]*)/);
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': blob.type || 'application/octet-stream',
+      'X-CSRF-Token': match ? decodeURIComponent(match[1]) : '',
+      ...headers,
+    },
+    body: blob,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || t('common.error'));
+  return data;
+}
+
+/**
+ * Prépare un fichier choisi/collé/déposé : HEIC converti en JPEG
+ * via canvas quand le navigateur sait le décoder (Safari), refus
+ * propre sinon ; type et taille vérifiés avant l’envoi (le serveur
+ * revérifie par les magic bytes, c’est lui qui fait foi).
+ */
+async function prepareImageFile(file) {
+  const name = file.name || 'image';
+  const isHeic = ['image/heic', 'image/heif'].includes(file.type) || /\.hei[cf]$/i.test(name);
+  let blob = file;
+  let outName = name;
+  if (isHeic) {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext('2d').drawImage(bitmap, 0, 0);
+      blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+      if (!blob) throw new Error('conversion');
+      outName = name.replace(/\.hei[cf]$/i, '.jpg');
+    } catch {
+      throw new Error(t('editor.imageHeicFailed', { name }));
+    }
+  } else if (file.type && !IMAGE_TYPES.includes(file.type)) {
+    throw new Error(t('editor.imageTypeInvalid', { name }));
+  }
+  if (blob.size > MAX_IMAGE_BYTES) {
+    throw new Error(t('editor.imageTooLarge', { name }));
+  }
+  return { blob, name: outName };
+}
+
+/** Insère la référence Markdown à la position du curseur, sur sa propre ligne. */
+function insertImageRef(image) {
+  const body = $('noteBody');
+  const ref = `![${cleanAltClient(image.altText)}](notave-image:${image.id})`;
+  const pos = imageCursorPos !== null && imageCursorPos <= body.value.length
+    ? imageCursorPos : (body.selectionStart ?? body.value.length);
+  const before = body.value.slice(0, pos);
+  const after = body.value.slice(pos);
+  const prefix = before && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
+  const suffix = after && !after.startsWith('\n\n') ? (after.startsWith('\n') ? '\n' : '\n\n') : (after ? '' : '\n');
+  body.value = before + prefix + ref + suffix + after;
+  const cursor = before.length + prefix.length + ref.length;
+  body.focus();
+  body.setSelectionRange(cursor, cursor);
+  imageCursorPos = null;
+  markDirty();
+  updateWordCount();
+  renderImageStrip();
+  if (previewOpen) renderPreview();
+}
+
+/**
+ * Envoie une image préparée et insère sa référence. Note pas encore
+ * créée : l’API crée la note avec sa première image en une fois,
+ * puis l’éditeur continue sur cette note.
+ */
+async function uploadPreparedImage(prepared, altText) {
+  const headers = {
+    'X-Notave-Filename': encodeURIComponent(prepared.name),
+    'X-Notave-Alt': encodeURIComponent(cleanAltClient(altText)),
+  };
+  let image;
+  if (editing) {
+    ({ image } = await apiBinary(`/api/notes/${editing.id}/images`, prepared.blob, headers));
+  } else {
+    const data = await apiBinary('/api/notes/images', prepared.blob, {
+      ...headers,
+      'X-Notave-Title': encodeURIComponent($('noteTitle').value.trim()),
+    });
+    editing = data.note;
+    image = data.image;
+    updateEditorHash();
+    refreshEditorControls();
+    loadVersions().catch(() => {});
+  }
+  editingImages = [...editingImages.filter((i) => i.id !== image.id), image];
+  insertImageRef(image);
+  showToast(t('editor.imageAdded'));
+  loadNotes().catch(() => {});
+}
+
+async function addImageFile(file, altText) {
+  const prepared = await prepareImageFile(file);
+  await uploadPreparedImage(prepared, altText ?? defaultAltFromName(prepared.name));
+}
+
+async function loadEditingImages() {
+  if (!editing) { editingImages = []; renderImageStrip(); return; }
+  const noteId = editing.id;
+  const { images } = await api(`/api/notes/${noteId}/images`).catch(() => ({ images: [] }));
+  if (editing?.id !== noteId) return; // note changée entre-temps
+  editingImages = images;
+  renderImageStrip();
+}
+
+/** Bandeau « Images de la note » : vignettes, légende, plein écran, retrait. */
+function renderImageStrip() {
+  const strip = $('imgStrip');
+  if (!strip) return;
+  strip.classList.toggle('hidden', editingImages.length === 0);
+  if (!editingImages.length) return;
+  $('imgStripCount').textContent = editingImages.length === 1
+    ? t('editor.imagesCountOne')
+    : t('editor.imagesCountOther', { count: editingImages.length });
+  const total = editingImages.reduce((sum, i) => sum + i.byteSize, 0);
+  $('imgStripTotal').textContent = formatBytes(total);
+  const referenced = new Set(parseImageRefs($('noteBody').value).map((r) => r.id));
+  $('imgStripList').replaceChildren(...editingImages.map((image) => {
+    const item = document.createElement('div');
+    item.className = 'img-item';
+    const thumb = document.createElement('img');
+    thumb.className = 'thumb';
+    thumb.src = image.url;
+    thumb.alt = image.altText || '';
+    thumb.loading = 'lazy';
+    thumb.title = t('editor.imageView');
+    thumb.addEventListener('click', () => openLightbox(image));
+    const fields = document.createElement('div');
+    fields.className = 'img-fields';
+    const name = document.createElement('div');
+    name.className = 'img-name';
+    name.textContent = image.filename || `notave-image:${image.id}`;
+    const size = document.createElement('div');
+    size.className = 'img-size';
+    size.textContent = formatBytes(image.byteSize);
+    if (!referenced.has(image.id)) {
+      const orphan = document.createElement('span');
+      orphan.className = 'img-orphan';
+      orphan.textContent = ` · ${t('editor.imageNotReferenced')}`;
+      size.append(orphan);
+    }
+    const label = document.createElement('label');
+    label.textContent = t('editor.imageAltLabel');
+    const altInput = document.createElement('input');
+    altInput.type = 'text';
+    altInput.maxLength = 500;
+    altInput.value = image.altText || '';
+    altInput.placeholder = t('editor.imageAltPlaceholder');
+    altInput.addEventListener('change', async () => {
+      const altText = cleanAltClient(altInput.value);
+      if (altText === (image.altText || '')) return;
+      try {
+        if (editorDirty && !(await saveNote())) return;
+        const data = await api(`/api/notes/${editing.id}/images/${image.id}`, {
+          method: 'PATCH', body: JSON.stringify({ altText }),
+        });
+        editing = { ...data.note, sharedWith: editing.sharedWith };
+        $('noteBody').value = data.note.body;
+        editingImages = editingImages.map((i) => (i.id === image.id ? data.image : i));
+        renderImageStrip();
+        if (previewOpen) renderPreview();
+        loadNotes().catch(() => {});
+      } catch (error) { $('editorError').textContent = error.message; }
+    });
+    fields.append(name, size, label, altInput);
+    const acts = document.createElement('div');
+    acts.className = 'img-acts';
+    if (!referenced.has(image.id)) {
+      const insert = document.createElement('button');
+      insert.type = 'button';
+      insert.className = 'btn small ghost';
+      insert.textContent = t('editor.imageInsertRef');
+      insert.addEventListener('click', () => insertImageRef(image));
+      acts.append(insert);
+    }
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'icon-btn';
+    remove.textContent = '×';
+    remove.title = t('editor.imageRemove');
+    remove.setAttribute('aria-label', t('editor.imageRemove'));
+    remove.addEventListener('click', async () => {
+      if (!confirm(t('editor.imageConfirmRemove'))) return;
+      try {
+        if (editorDirty && !(await saveNote())) return;
+        const data = await api(`/api/notes/${editing.id}/images/${image.id}`, { method: 'DELETE' });
+        editing = { ...data.note, sharedWith: editing.sharedWith };
+        $('noteBody').value = data.note.body;
+        editingImages = editingImages.filter((i) => i.id !== image.id);
+        renderImageStrip();
+        updateWordCount();
+        if (previewOpen) renderPreview();
+        showToast(t('editor.imageRemoved'));
+        loadNotes().catch(() => {});
+      } catch (error) { $('editorError').textContent = error.message; }
+    });
+    acts.append(remove);
+    item.append(thumb, fields, acts);
+    return item;
+  }));
+}
+
+// Visionneuse plein écran.
+function openLightbox(image) {
+  $('lightboxName').textContent = image.filename || '';
+  const img = $('lightboxImg');
+  img.src = image.url;
+  img.alt = image.altText || '';
+  $('lightboxCaption').textContent = image.altText || '';
+  const download = $('lightboxDownload');
+  download.href = image.url;
+  download.setAttribute('download', image.filename || '');
+  $('lightbox').classList.remove('hidden');
+  $('lightboxClose').focus();
+}
+function closeLightbox() {
+  $('lightbox').classList.add('hidden');
+  $('lightboxImg').removeAttribute('src');
+}
+$('lightboxClose').addEventListener('click', closeLightbox);
+$('lightbox').addEventListener('click', (event) => {
+  if (event.target === $('lightbox') || event.target.tagName === 'FIGURE') closeLightbox();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('lightbox').classList.contains('hidden')) closeLightbox();
+});
+
+// Aperçu : clic sur une image = plein écran ; image retirée =
+// encadré explicite plutôt qu’une icône cassée.
+$('notePreview').addEventListener('click', (event) => {
+  const img = event.target.closest('img[data-image-id]');
+  if (!img || !editing) return;
+  const image = editingImages.find((i) => i.id === Number(img.dataset.imageId));
+  openLightbox(image || { url: img.src, filename: '', altText: img.alt });
+});
+$('notePreview').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const img = event.target.closest?.('img[data-image-id]');
+  if (!img || !editing) return;
+  event.preventDefault();
+  const image = editingImages.find((i) => i.id === Number(img.dataset.imageId));
+  openLightbox(image || { url: img.src, filename: '', altText: img.alt });
+});
+$('notePreview').addEventListener('error', (event) => {
+  const img = event.target.closest?.('img[data-image-id]');
+  if (!img) return;
+  const missing = document.createElement('div');
+  missing.className = 'img-missing';
+  missing.textContent = t('editor.imageMissing');
+  (img.closest('figure') || img).replaceWith(missing);
+}, true);
+
+// Dialogue d’ajout d’image.
+function setPendingImage(prepared) {
+  if (pendingImage?.objectUrl) URL.revokeObjectURL(pendingImage.objectUrl);
+  pendingImage = prepared
+    ? { ...prepared, objectUrl: URL.createObjectURL(prepared.blob) } : null;
+  $('imagePending').classList.toggle('hidden', !pendingImage);
+  $('imageDialogInsert').disabled = !pendingImage;
+  if (pendingImage) {
+    $('imagePendingThumb').src = pendingImage.objectUrl;
+    $('imagePendingName').textContent = pendingImage.name;
+    $('imagePendingSize').textContent = formatBytes(pendingImage.blob.size);
+    if (!$('imageAltInput').value) $('imageAltInput').value = defaultAltFromName(pendingImage.name);
+  }
+}
+async function chooseImageFile(file) {
+  $('imageDialogError').textContent = '';
+  try {
+    setPendingImage(await prepareImageFile(file));
+  } catch (error) {
+    setPendingImage(null);
+    $('imageDialogError').textContent = error.message;
+  }
+}
+function openImageDialog() {
+  if (previewOpen) setPreview(false);
+  imageCursorPos = $('noteBody').selectionStart ?? $('noteBody').value.length;
+  $('imageDialogError').textContent = '';
+  $('imageAltInput').value = '';
+  setPendingImage(null);
+  $('imageDialog').showModal();
+}
+function closeImageDialog() {
+  setPendingImage(null);
+  $('imageFileInput').value = '';
+  $('imageDialog').close();
+}
+$('addImageBtn').addEventListener('click', openImageDialog);
+$('imgStripAdd').addEventListener('click', openImageDialog);
+$('imageDialogClose').addEventListener('click', closeImageDialog);
+$('imageDialogCancel').addEventListener('click', closeImageDialog);
+$('imageChooseBtn').addEventListener('click', () => $('imageFileInput').click());
+$('imageFileInput').addEventListener('change', (event) => {
+  const file = event.target.files?.[0];
+  if (file) chooseImageFile(file).catch(() => {});
+});
+$('imagePendingRemove').addEventListener('click', () => {
+  setPendingImage(null);
+  $('imageFileInput').value = '';
+});
+for (const eventName of ['dragover', 'dragenter']) {
+  $('imageDropzone').addEventListener(eventName, (event) => {
+    event.preventDefault();
+    $('imageDropzone').classList.add('dragging');
+  });
+}
+for (const eventName of ['dragleave', 'drop']) {
+  $('imageDropzone').addEventListener(eventName, (event) => {
+    event.preventDefault();
+    $('imageDropzone').classList.remove('dragging');
+  });
+}
+$('imageDropzone').addEventListener('drop', (event) => {
+  const file = event.dataTransfer?.files?.[0];
+  if (file) chooseImageFile(file).catch(() => {});
+});
+$('imageDialogInsert').addEventListener('click', async () => {
+  if (!pendingImage) return;
+  const prepared = pendingImage;
+  const altText = $('imageAltInput').value;
+  $('imageDialogInsert').disabled = true;
+  $('imageDialogInsert').textContent = t('editor.imageUploading');
+  try {
+    await uploadPreparedImage(prepared, altText);
+    closeImageDialog();
+  } catch (error) {
+    $('imageDialogError').textContent = error.message;
+  } finally {
+    $('imageDialogInsert').disabled = !pendingImage;
+    $('imageDialogInsert').textContent = t('editor.imageInsert');
+  }
+});
+
+// Coller une image directement dans l’éditeur.
+$('noteBody').addEventListener('paste', (event) => {
+  const files = [...(event.clipboardData?.files || [])]
+    .filter((f) => f.type.startsWith('image/'));
+  if (!files.length) return;
+  event.preventDefault();
+  imageCursorPos = $('noteBody').selectionStart ?? $('noteBody').value.length;
+  (async () => {
+    for (const file of files) await addImageFile(file);
+  })().catch((error) => { $('editorError').textContent = error.message; });
+});
+
+// Glisser-déposer sur la carte éditeur, avec voile de dépôt.
+let dragDepth = 0;
+const editorCard = document.querySelector('.editor-card');
+editorCard.addEventListener('dragenter', (event) => {
+  if (!event.dataTransfer?.types?.includes('Files')) return;
+  event.preventDefault();
+  dragDepth += 1;
+  $('dropOverlay').classList.add('show');
+});
+editorCard.addEventListener('dragover', (event) => {
+  if (event.dataTransfer?.types?.includes('Files')) event.preventDefault();
+});
+editorCard.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $('dropOverlay').classList.remove('show');
+});
+editorCard.addEventListener('drop', (event) => {
+  event.preventDefault();
+  dragDepth = 0;
+  $('dropOverlay').classList.remove('show');
+  const files = [...(event.dataTransfer?.files || [])];
+  if (!files.length) return;
+  imageCursorPos = $('noteBody').selectionStart ?? $('noteBody').value.length;
+  (async () => {
+    for (const file of files) await addImageFile(file);
+  })().catch((error) => { $('editorError').textContent = error.message; });
 });
 
 // Historique : 20 dernières versions, restauration réversible
@@ -905,6 +1354,9 @@ function openEditor(note = null) {
   refreshEditorControls();
   renderEditingTags();
   renderSharedWith();
+  editingImages = [];
+  renderImageStrip();
+  loadEditingImages().catch(() => {});
   if (previewOpen) setPreview(false);
   loadVersions().catch(() => {});
   // Page dédiée (maquette) : on masque les autres vues, on affiche

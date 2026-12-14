@@ -32,6 +32,21 @@ export async function readJson(req) {
   catch { throw new HttpError(400, serverT(acceptLanguage(req), 'error.jsonInvalid')); }
 }
 
+// Corps binaire borné (upload d’image) : on compte les octets au fil
+// de l’eau et on refuse dès que la limite est dépassée, sans jamais
+// accumuler un fichier géant en mémoire. Le message d’erreur est
+// fourni par l’appelant (limite d’image, dans la langue du compte).
+export async function readBinary(req, maxBytes, tooLargeMessage) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes) throw new HttpError(413, tooLargeMessage);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 export function parseCookies(req) {
   const out = {};
   for (const part of (req.headers.cookie || '').split(';')) {

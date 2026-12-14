@@ -25,6 +25,7 @@ import { purgeExpiredTrash } from './notes.js';
 import { handleAuth } from './routes/auth.js';
 import { handleAdmin } from './routes/admin.js';
 import { handleNotes } from './routes/notes.js';
+import { handleImages } from './routes/images.js';
 import { acceptLanguage, serverT } from './i18n.js';
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -68,12 +69,18 @@ async function handleApi(req, res, url) {
 
   // Tout le reste exige une session valide.
   const user = await requireUser(req, res);
+  if (pathname === '/api/notes/images' || /^\/api\/notes\/\d+\/images(\/\d+)?$/.test(pathname)) {
+    return handleImages(req, res, url, user);
+  }
   return handleNotes(req, res, url, user);
 }
 
 const server = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
+  // img-src 'self' couvre les images de notes servies par l’API
+  // (même origine, session requise) ; data: sert aux aperçus locaux
+  // du dialogue d’ajout. Aucune image distante n’est chargée.
   res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'");
   // HSTS en production (HTTPS) : le navigateur refuse ensuite tout
   // accès en HTTP au domaine, ce qui protège le cookie de session.
