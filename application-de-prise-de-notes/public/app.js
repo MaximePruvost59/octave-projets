@@ -496,7 +496,7 @@ function renderTagFilters() {
 /** Re-rend les listes de notes à partir des données déjà chargées (synchrone). */
 function renderNotes() {
   renderTagFilters();
-  // Sous-titre de la maquette : « note + Octave — N note(s), dont M partagée(s) ».
+  // Sous-titre : « N note(s), dont M partagée(s) ».
   const total = notes.mine.length + notes.shared.length;
   const sharedCount = notes.shared.length
     + notes.mine.filter((n) => n.sharedWith.length).length;

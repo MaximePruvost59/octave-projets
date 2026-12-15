@@ -45,7 +45,7 @@ const RESET_EMAIL_STRINGS = {
     buttonFallback: 'Le bouton ne fonctionne pas ? Copiez ce lien dans votre navigateur :',
     ignore: 'Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail : votre mot de passe actuel reste inchangé.',
     signoff: 'À très vite,',
-    footer: 'Notave — vos notes, sous le fedora. E-mail automatique, merci de ne pas y répondre.',
+    footer: 'Notave — vos notes, simplement. E-mail automatique, merci de ne pas y répondre.',
   },
   en: {
     subject: 'Reset your Notave password',
@@ -58,7 +58,7 @@ const RESET_EMAIL_STRINGS = {
     buttonFallback: 'Button not working? Copy this link into your browser:',
     ignore: 'If you didn’t request this, just ignore this email: your current password stays unchanged.',
     signoff: 'See you soon,',
-    footer: 'Notave — your notes, under the fedora. Automated email, please do not reply.',
+    footer: 'Notave — your notes, simply. Automated email, please do not reply.',
   },
 };
 
@@ -72,7 +72,7 @@ const SHARE_EMAIL_STRINGS = {
     button: 'Ouvrir la note',
     where: 'Vous la retrouverez dans « Partagées avec moi ».',
     signoff: 'À très vite,',
-    footer: 'Notave — vos notes, sous le fedora. E-mail automatique, merci de ne pas y répondre.',
+    footer: 'Notave — vos notes, simplement. E-mail automatique, merci de ne pas y répondre.',
   },
   en: {
     subject: (sharer) => `${sharer} shared a note with you — Notave`,
@@ -83,7 +83,7 @@ const SHARE_EMAIL_STRINGS = {
     button: 'Open the note',
     where: 'You’ll find it under “Shared with me”.',
     signoff: 'See you soon,',
-    footer: 'Notave — your notes, under the fedora. Automated email, please do not reply.',
+    footer: 'Notave — your notes, simply. Automated email, please do not reply.',
   },
 };
 
@@ -143,7 +143,6 @@ function emailShell({ language, preheader, title, bodyHtml, button, buttonUrl, f
               </tr>
             </table>
             <p style="margin:16px 0 2px 0;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:22px;line-height:26px;letter-spacing:6px;font-weight:800;color:#ffffff;">NOTAVE</p>
-            <p style="margin:0;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:13px;line-height:18px;color:#e8c3cc;">note + Octave</p>
           </td>
         </tr>
         <tr>

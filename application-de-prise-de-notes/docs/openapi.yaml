@@ -3,7 +3,7 @@ info:
   title: Notave API
   version: 1.0.0
   description: |
-    API REST de Notave (note + Octave), l'application de prise de notes.
+    API REST de Notave, l'application de prise de notes.
     Base : https://notave.alwaysdata.net
     Cette spécification est servie par le serveur lui-même sur `/openapi.yaml`.
 

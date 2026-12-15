@@ -661,7 +661,7 @@ test('i18n : la bascule de langue re-rend les listes sans attendre le réseau', 
 
 test('i18n : chaque placeholder et aria-label du HTML est traduit', () => {
   const root = path.dirname(fileURLToPath(import.meta.url));
-  const ariaAllowlist = new Set(['Fedora Notave']); // nom de marque, identique dans les deux langues
+  const ariaAllowlist = new Set(['Logo Notave']); // nom de marque, identique dans les deux langues
   for (const file of ['../public/index.html', '../public/admin.html']) {
     const html = readFileSync(path.join(root, file), 'utf8');
     for (const [, tag] of html.matchAll(/<([a-zA-Z][^>]*?)>/g)) {

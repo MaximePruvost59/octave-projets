@@ -174,7 +174,7 @@ h2, h3 { margin-top: 0; }
    centrée avec son sélecteur de langue segmenté en bas. */
 .app-shell:not(.authed) .topbar { display: none; }
 .brand-lockup { display: flex; align-items: center; gap: 12px; }
-.fedora-logo { width: 64px; height: auto; display: block; }
+.notave-logo { width: 44px; height: auto; display: block; color: var(--primary); flex: none; }
 .topbar .spacer { flex: 1; }
 .lang-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--outline-variant);
   border-radius: 999px; padding: 8px 14px; background: var(--surface-container); color: var(--on-surface);
@@ -186,8 +186,8 @@ h2, h3 { margin-top: 0; }
 .auth { width: min(460px, 100%); margin: 48px auto; padding: 32px; background: var(--surface-container);
   border-radius: 28px; box-shadow: var(--shadow); }
 .auth-brand { display: grid; justify-items: center; text-align: center; margin: 4px 0 26px; }
-.auth-brand .fedora-logo { width: 120px; }
-.auth-brand.compact .fedora-logo { width: 96px; }
+.auth-brand .notave-logo { width: 92px; }
+.auth-brand.compact .notave-logo { width: 76px; }
 .auth-wordmark { margin: 10px 0 2px; font-size: clamp(2.6rem, 9vw, 3.6rem); font-weight: 850; letter-spacing: -.045em; line-height: 1; }
 .auth-tagline { margin: 4px 0 0; color: var(--on-surface-variant); letter-spacing: .04em; }
 .auth h2, #authIntro { text-align: center; }
@@ -411,17 +411,17 @@ dialog::backdrop { background: var(--scrim); }
   color: var(--on-surface); background: none; cursor: pointer; font: inherit; }
 .email-suggest button:hover, .email-suggest button.active { background: var(--surface-container-highest); }
 
-/* Identité Notave : fedora noir à ruban bordeaux. */
+/* Identité Notave : N formé de lignes de texte, couleur source du compte. */
 .eyebrow { margin: 0 0 4px; text-transform: uppercase; letter-spacing: .18em; font-size: .75rem; color: var(--primary); font-weight: 750; }
 /* Page admin : même coquille que le reste de l’appli (rail + barre
    haute), pas d’en-tête séparée. */
 @media (max-width: 640px) {
-  .fedora-logo { width: 52px; }
+  .notave-logo { width: 38px; }
   .brand-lockup { gap: 10px; }
   /* Connexion : tout tient dans le premier écran sur mobile. */
   .auth { padding: 24px; margin: 16px auto; }
   .auth-brand { margin: 4px 0 16px; }
-  .auth-brand .fedora-logo { width: 84px; }
+  .auth-brand .notave-logo { width: 76px; }
   .auth-wordmark { font-size: 2.4rem; }
   .auth-lang-seg { margin-top: 16px; }
   .editor-card { padding: 18px; }

@@ -1,6 +1,6 @@
 # Notave — Node.js + PostgreSQL
 
-Version autonome de **Notave**, l’application de notes au fedora : interface web **Material 3** en français et en anglais, back-end **Node.js** (API REST, sans framework) et vraie base de données **PostgreSQL** externe. Les dépendances npm de production sont le pilote `pg` et `nodemailer` (envoi SMTP) ; `embedded-postgres` n’est qu’une devDependency pour les tests.
+Version autonome de **Notave**, l’application de notes, simplement : interface web **Material 3** en français et en anglais, back-end **Node.js** (API REST, sans framework) et vraie base de données **PostgreSQL** externe. Les dépendances npm de production sont le pilote `pg` et `nodemailer` (envoi SMTP) ; `embedded-postgres` n’est qu’une devDependency pour les tests.
 
 ## Fonctionnalités
 
