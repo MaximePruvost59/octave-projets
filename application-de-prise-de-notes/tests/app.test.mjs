@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmod, cp, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { totpCodeAt } from '../src/totp.js';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -152,6 +153,8 @@ before(async () => {
       // la limite d’inscription est relevée ici (le seuil de production
       // est testé sur le serveur « limites » ci-dessous).
       RATE_LIMIT_REGISTER_PER_HOUR: '1000',
+      // Clé de test uniquement (chiffrement des secrets TOTP).
+      TOTP_ENCRYPTION_KEY: 'cle-de-test-totp-notave-0123456789',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -1815,7 +1818,7 @@ test('interface : rail Material 3, puce de langue, vues Corbeille/Partagées et 
   assert.match(html, /id="view-trash"/);
   assert.match(html, /id="view-settings"/);
   assert.match(html, /id="sessionList"/);
-  assert.match(html, /data-i18n="settings\.twofaSoon"/);
+  assert.match(html, /data-i18n="settings\.twofa"/);
   assert.doesNotMatch(html, /id="trashBtn"/);
   // Alignement maquette : éditeur en page dédiée (pas une modale),
   // un seul titre par écran, sous-titre de la liste, FAB sans double +.
@@ -2330,4 +2333,171 @@ test('interface : images servies (bouton, bandeau, dialogue, visionneuse)', asyn
   assert.match(app, /createImageBitmap/); // conversion HEIC côté client
   const md = await (await fetch(`${base}/markdown.js`)).text();
   assert.match(md, /note-figure/);
+});
+
+// --- PWA + double authentification TOTP ---
+function totpNow(secret, offset = 0) {
+  return totpCodeAt(secret, Math.floor(Date.now() / 1000 / 30) + offset);
+}
+
+test('PWA : manifest, service worker et icônes servis avec les bons types', async () => {
+  const manifestRes = await fetch(`${base}/manifest.webmanifest`);
+  assert.equal(manifestRes.status, 200);
+  assert.match(manifestRes.headers.get('content-type'), /application\/manifest\+json/);
+  const manifest = await manifestRes.json();
+  assert.equal(manifest.short_name, 'Notave');
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, '/');
+  assert.ok(manifest.icons.some((i) => i.sizes === '192x192'));
+  assert.ok(manifest.icons.some((i) => i.sizes === '512x512' && i.purpose === 'maskable'));
+
+  const swRes = await fetch(`${base}/sw.js`);
+  assert.equal(swRes.status, 200);
+  assert.match(swRes.headers.get('content-type'), /text\/javascript/);
+  assert.equal(swRes.headers.get('cache-control'), 'no-store');
+  const sw = await swRes.text();
+  assert.match(sw, /startsWith\('\/api\/'\)/); // jamais de données API en cache
+  assert.match(sw, /CACHE_VERSION/);
+
+  for (const icon of ['/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png']) {
+    const res = await fetch(`${base}${icon}`);
+    assert.equal(res.status, 200, icon);
+    assert.match(res.headers.get('content-type'), /image\/png/);
+  }
+  const home = await fetch(`${base}/`);
+  assert.match(home.headers.get('content-security-policy'), /worker-src 'self'/);
+  assert.match(home.headers.get('content-security-policy'), /manifest-src 'self'/);
+  const html = await home.text();
+  assert.match(html, /rel="manifest"/);
+  assert.match(html, /id="installBanner"/);
+  assert.match(html, /id="installDialog"/);
+  assert.match(html, /id="twofaOnBox"/);
+});
+
+test('2FA : activation, connexion en deux temps, secours, confiance, désactivation, reset admin', async () => {
+  const name = `twofa_${suffix}`;
+  const reg = await request('/api/auth/register', { method: 'POST', body: { username: name, password } });
+  assert.equal(reg.status, 201);
+  assert.equal(reg.data.user.twoFactorEnabled, false);
+  const cookie = reg.cookie;
+
+  // Activation : mot de passe requis, puis secret + QR, confirmation par code.
+  assert.equal((await request('/api/auth/2fa/setup', {
+    method: 'POST', cookie, body: { password: 'mauvais-mot-de-passe' },
+  })).status, 401);
+  const setup = await request('/api/auth/2fa/setup', {
+    method: 'POST', cookie, body: { password },
+  });
+  assert.equal(setup.status, 200);
+  assert.match(setup.data.secret, /^[A-Z2-7]{32}$/);
+  assert.match(setup.data.qrSvg, /<svg/);
+  const secret = setup.data.secret;
+  assert.equal((await request('/api/auth/2fa/enable', {
+    method: 'POST', cookie, body: { code: '000000' },
+  })).status, 401);
+  const enable = await request('/api/auth/2fa/enable', {
+    method: 'POST', cookie, body: { code: totpNow(secret) },
+  });
+  assert.equal(enable.status, 200);
+  assert.equal(enable.data.backupCodes.length, 8);
+  const backupCodes = enable.data.backupCodes;
+  // Réactivation refusée tant que c’est actif.
+  assert.equal((await request('/api/auth/2fa/setup', {
+    method: 'POST', cookie, body: { password },
+  })).status, 400);
+
+  // Connexion : mot de passe seul ne donne plus de session.
+  const login1 = await request('/api/auth/login', { method: 'POST', body: { username: name, password } });
+  assert.equal(login1.status, 200);
+  assert.equal(login1.data.twoFactorRequired, true);
+  assert.ok(login1.data.pendingToken);
+  assert.equal(login1.cookie, undefined);
+  // Mauvais code, puis rejeu du code d’activation : refusés.
+  assert.equal((await request('/api/auth/login/2fa', {
+    method: 'POST', body: { pendingToken: login1.data.pendingToken, code: '000000' },
+  })).status, 401);
+  assert.equal((await request('/api/auth/login/2fa', {
+    method: 'POST', body: { pendingToken: login1.data.pendingToken, code: totpNow(secret) },
+  })).status, 401);
+  // Code du pas suivant (fenêtre ±1) + appareil de confiance.
+  const login2 = await request('/api/auth/login/2fa', {
+    method: 'POST',
+    body: { pendingToken: login1.data.pendingToken, code: totpNow(secret, 1), trustDevice: true },
+  });
+  assert.equal(login2.status, 200);
+  assert.equal(login2.data.user.twoFactorEnabled, true);
+  const trustSetCookie = login2.headers.getSetCookie().find((c) => c.includes('notave-trust='));
+  assert.ok(trustSetCookie, 'cookie d’appareil de confiance posé');
+  const trustCookie = trustSetCookie.split(';')[0];
+
+  // Appareil de confiance : connexion directe, puis révocation.
+  const login3 = await request('/api/auth/login', {
+    method: 'POST', cookie: trustCookie, body: { username: name, password },
+  });
+  assert.equal(login3.data.user.username, name);
+  const devices = await request('/api/auth/2fa/trusted-devices', { cookie: login2.cookie });
+  assert.equal(devices.data.devices.length, 1);
+  assert.equal((await request(`/api/auth/2fa/trusted-devices/${devices.data.devices[0].id}`, {
+    method: 'DELETE', cookie: login2.cookie,
+  })).status, 200);
+  const login4 = await request('/api/auth/login', {
+    method: 'POST', cookie: trustCookie, body: { username: name, password },
+  });
+  assert.equal(login4.data.twoFactorRequired, true);
+
+  // Code de secours : usage unique.
+  const login5 = await request('/api/auth/login/2fa', {
+    method: 'POST', body: { pendingToken: login4.data.pendingToken, code: backupCodes[0] },
+  });
+  assert.equal(login5.status, 200);
+  const login6 = await request('/api/auth/login', { method: 'POST', body: { username: name, password } });
+  assert.equal((await request('/api/auth/login/2fa', {
+    method: 'POST', body: { pendingToken: login6.data.pendingToken, code: backupCodes[0] },
+  })).status, 401);
+  const login7 = await request('/api/auth/login/2fa', {
+    method: 'POST', body: { pendingToken: login6.data.pendingToken, code: backupCodes[1] },
+  });
+  assert.equal(login7.status, 200);
+
+  // Régénération des codes de secours : les anciens meurent.
+  const regen = await request('/api/auth/2fa/backup-codes', {
+    method: 'POST', cookie: login7.cookie, body: { password, code: backupCodes[2] },
+  });
+  assert.equal(regen.status, 200);
+  assert.equal(regen.data.backupCodes.length, 8);
+  const login8 = await request('/api/auth/login', { method: 'POST', body: { username: name, password } });
+  assert.equal((await request('/api/auth/login/2fa', {
+    method: 'POST', body: { pendingToken: login8.data.pendingToken, code: backupCodes[3] },
+  })).status, 401);
+  const login9 = await request('/api/auth/login/2fa', {
+    method: 'POST', body: { pendingToken: login8.data.pendingToken, code: regen.data.backupCodes[0] },
+  });
+  assert.equal(login9.status, 200);
+
+  // Désactivation protégée, puis connexion directe retrouvée.
+  assert.equal((await request('/api/auth/2fa/disable', {
+    method: 'POST', cookie: login9.cookie, body: { password, code: '000000' },
+  })).status, 401);
+  assert.equal((await request('/api/auth/2fa/disable', {
+    method: 'POST', cookie: login9.cookie, body: { password, code: regen.data.backupCodes[1] },
+  })).status, 200);
+  const login10 = await request('/api/auth/login', { method: 'POST', body: { username: name, password } });
+  assert.equal(login10.data.user.twoFactorEnabled, false);
+
+  // Réactivation puis reset par l’admin (secours téléphone perdu).
+  const setup2 = await request('/api/auth/2fa/setup', {
+    method: 'POST', cookie: login10.cookie, body: { password },
+  });
+  const enable2 = await request('/api/auth/2fa/enable', {
+    method: 'POST', cookie: login10.cookie, body: { code: totpNow(setup2.data.secret) },
+  });
+  assert.equal(enable2.status, 200);
+  const users = await request('/api/admin/users', { cookie: adminCookie });
+  const row = users.data.users.find((u) => u.username === name);
+  assert.equal(row.twoFactorEnabled, true);
+  assert.equal((await request(`/api/admin/users/${row.id}/reset-2fa`, {
+    method: 'POST', cookie: adminCookie, body: {},
+  })).status, 200);
+  const login11 = await request('/api/auth/login', { method: 'POST', body: { username: name, password } });
+  assert.equal(login11.data.user.twoFactorEnabled, false);
 });

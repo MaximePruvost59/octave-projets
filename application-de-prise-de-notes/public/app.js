@@ -78,6 +78,13 @@ let currentTheme = applyTheme(storedTheme());
 let sessions = [];
 // Code de récupération généré : affiché une seule fois, puis oublié.
 let generatedRecoveryCode = '';
+// Double authentification : jeton de connexion en attente de code,
+// codes de secours affichés une seule fois, disponibilité serveur.
+let pendingTwoFactorToken = '';
+let shownBackupCodes = [];
+let twoFactorAvailable = true;
+// PWA : événement d’installation différé (Android/Chrome).
+let deferredInstallPrompt = null;
 
 async function api(path, options = {}) {
   // Jeton CSRF en double-submit : le serveur pose un cookie « csrf »
@@ -151,6 +158,8 @@ async function applyLanguage(lang, { save = true } = {}) {
   renderImageStrip();
   renderColorSwatches();
   renderThemeSeg();
+  renderTwoFactor();
+  renderInstallState();
   // Re-rendu synchrone des listes à partir des données déjà chargées,
   // avant tout aller-retour réseau : avant, les cartes n’étaient
   // re-rendues qu’après le POST de la langue puis le GET des notes,
@@ -359,6 +368,8 @@ function showApp(user) {
   $('accountEmail').value = user.email || '';
   renderColorSwatches();
   renderThemeSeg();
+  renderTwoFactor();
+  renderInstallState();
   const requestedView = location.hash.replace(/^#\/?/, '');
   // #/admin n’est pas une vue de l’application : c’est la vraie
   // page d’administration, on y redirige.
@@ -1381,11 +1392,11 @@ function setMode(next) {
   mode = next;
   const titles = {
     login: t('auth.loginTitle'), register: t('auth.registerTitle'), forgot: t('auth.forgotTitle'),
-    reset: t('auth.resetTitle'), resetToken: t('auth.resetTokenTitle'),
+    reset: t('auth.resetTitle'), resetToken: t('auth.resetTokenTitle'), twofa: t('auth.twofaTitle'),
   };
   const submits = {
     login: t('auth.submitLogin'), register: t('auth.submitRegister'), forgot: t('auth.submitForgot'),
-    reset: t('auth.submitReset'), resetToken: t('auth.submitResetToken'),
+    reset: t('auth.submitReset'), resetToken: t('auth.submitResetToken'), twofa: t('auth.twofaSubmit'),
   };
   const intros = {
     login: t('auth.loginIntro'),
@@ -1393,26 +1404,30 @@ function setMode(next) {
     forgot: t('auth.forgotIntro'),
     reset: t('auth.resetIntro'),
     resetToken: t('auth.resetTokenIntro'),
+    twofa: t('auth.twofaIntro'),
   };
   $('authTitle').textContent = titles[mode];
   $('authSubmit').textContent = submits[mode];
   $('authIntro').textContent = intros[mode];
-  $('usernameLabel').classList.toggle('hidden', mode === 'resetToken');
+  $('usernameLabel').classList.toggle('hidden', mode === 'resetToken' || mode === 'twofa');
   $('usernameLabel').firstChild.textContent = mode === 'forgot' ? t('auth.usernameOrEmail') : t('auth.username');
-  $('username').required = mode !== 'resetToken';
+  $('username').required = mode !== 'resetToken' && mode !== 'twofa';
   $('emailLabel').classList.toggle('hidden', mode !== 'register');
   $('emailLabel').firstChild.textContent = t('auth.emailOptional');
   $('email').placeholder = t('auth.emailPlaceholder');
   $('recoveryLabel').firstChild.textContent = t('auth.recoveryCode');
   $('recoveryCode').placeholder = t('auth.recoveryPlaceholder');
-  $('passwordLabel').classList.toggle('hidden', mode === 'forgot');
-  $('password').required = mode !== 'forgot';
+  $('passwordLabel').classList.toggle('hidden', mode === 'forgot' || mode === 'twofa');
+  $('password').required = mode !== 'forgot' && mode !== 'twofa';
+  $('twofaLabel').classList.toggle('hidden', mode !== 'twofa');
+  $('twofaTrustLabel').classList.toggle('hidden', mode !== 'twofa');
+  $('twofaCode').required = mode === 'twofa';
   $('recoveryLabel').classList.toggle('hidden', mode !== 'reset');
   $('recoveryCode').required = mode === 'reset';
   $('passwordLabel').firstChild.textContent = (mode === 'reset' || mode === 'resetToken') ? t('auth.newPassword') : t('auth.password');
   $('password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
   $('toggleAuth').textContent = mode === 'register' ? t('auth.toLogin') : t('auth.toRegister');
-  $('toggleReset').textContent = (mode === 'forgot' || mode === 'reset' || mode === 'resetToken') ? t('auth.backToLogin') : t('auth.forgot');
+  $('toggleReset').textContent = (mode === 'forgot' || mode === 'reset' || mode === 'resetToken' || mode === 'twofa') ? t('auth.backToLogin') : t('auth.forgot');
   $('toggleRecovery').textContent = t('auth.useRecovery');
   $('toggleRecovery').classList.toggle('hidden', mode !== 'forgot');
   $('authError').textContent = '';
@@ -1421,7 +1436,7 @@ function setMode(next) {
 
 $('toggleAuth').addEventListener('click', () => setMode(mode === 'register' ? 'login' : 'register'));
 $('toggleReset').addEventListener('click', () => setMode(
-  (mode === 'forgot' || mode === 'reset' || mode === 'resetToken') ? 'login' : 'forgot',
+  (mode === 'forgot' || mode === 'reset' || mode === 'resetToken' || mode === 'twofa') ? 'login' : 'forgot',
 ));
 $('toggleRecovery').addEventListener('click', () => setMode('reset'));
 
@@ -1430,6 +1445,20 @@ $('authForm').addEventListener('submit', async (event) => {
   $('authError').textContent = '';
   $('authOk').textContent = '';
   try {
+    if (mode === 'twofa') {
+      const data = await api('/api/auth/login/2fa', {
+        method: 'POST',
+        body: JSON.stringify({
+          pendingToken: pendingTwoFactorToken,
+          code: $('twofaCode').value,
+          trustDevice: $('twofaTrust').checked,
+        }),
+      });
+      pendingTwoFactorToken = '';
+      showApp(data.user);
+      await loadNotes();
+      return;
+    }
     if (mode === 'forgot') {
       const data = await api('/api/auth/forgot-password', {
         method: 'POST',
@@ -1470,6 +1499,12 @@ $('authForm').addEventListener('submit', async (event) => {
       }),
     });
     if (mode === 'register' && data.recoveryCode) { showRecoveryCode(data.recoveryCode, data.user); return; }
+    if (data.twoFactorRequired) {
+      pendingTwoFactorToken = data.pendingToken;
+      setMode('twofa');
+      $('twofaCode').focus();
+      return;
+    }
     showApp(data.user);
     await loadNotes();
   } catch (error) { $('authError').textContent = error.message; }
@@ -1914,6 +1949,9 @@ window.addEventListener('hashchange', async () => {
   tryOpenDeepLink().catch(() => {});
 });
 
+api('/api/auth/config')
+  .then((data) => { twoFactorAvailable = data.twoFactorAvailable !== false; renderTwoFactor(); })
+  .catch(() => {});
 const resetToken = new URLSearchParams(location.search).get('token');
 if (resetToken) {
   showAuth();
@@ -1922,4 +1960,214 @@ if (resetToken) {
   api('/api/me')
     .then(async ({ user }) => { showApp(user); await loadNotes(); })
     .catch(showAuth);
+}
+
+// --- PWA : installation sur l’écran d’accueil ---
+// Service worker prudent (app shell statique uniquement, jamais
+// de données API en cache — voir public/sw.js).
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+const INSTALL_DISMISSED_KEY = 'notave-install-dismissed';
+function isInstalled() {
+  return window.matchMedia('(display-mode: standalone)').matches
+    || window.navigator.standalone === true;
+}
+function isIos() {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function installDismissed() {
+  try { return localStorage.getItem(INSTALL_DISMISSED_KEY) === '1'; } catch { return false; }
+}
+function dismissInstall() {
+  try { localStorage.setItem(INSTALL_DISMISSED_KEY, '1'); } catch { /* stockage indisponible */ }
+  renderInstallState();
+}
+function renderInstallState() {
+  const installed = isInstalled();
+  const canPrompt = Boolean(deferredInstallPrompt) || isIos();
+  $('installBanner').classList.toggle('hidden',
+    !currentUser || installed || installDismissed() || !canPrompt);
+  $('installState').classList.toggle('hidden', !installed);
+  $('installSettingsBtn').classList.toggle('hidden', installed);
+}
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  renderInstallState();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  renderInstallState();
+  showToast(t('install.installed'));
+});
+function openInstallDialog() {
+  const installed = isInstalled();
+  $('installDoneText').classList.toggle('hidden', !installed);
+  $('installIosSteps').classList.toggle('hidden', installed || !isIos());
+  $('installAndroidText').classList.toggle('hidden', installed || isIos() || !deferredInstallPrompt);
+  $('installUnavailableText').classList.toggle('hidden',
+    installed || isIos() || Boolean(deferredInstallPrompt));
+  $('installDialogBtn').classList.toggle('hidden', installed || !deferredInstallPrompt);
+  $('installDialog').showModal();
+}
+async function promptInstall() {
+  if (!deferredInstallPrompt) { openInstallDialog(); return; }
+  deferredInstallPrompt.prompt();
+  const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+  deferredInstallPrompt = null;
+  if (choice?.outcome !== 'accepted') dismissInstall();
+  $('installDialog').close();
+  renderInstallState();
+}
+$('installBannerBtn').addEventListener('click', () => {
+  if (deferredInstallPrompt) promptInstall().catch(() => {});
+  else openInstallDialog();
+});
+$('installBannerLater').addEventListener('click', dismissInstall);
+$('installSettingsBtn').addEventListener('click', openInstallDialog);
+$('installDialogBtn').addEventListener('click', () => promptInstall().catch(() => {}));
+$('installDialogLater').addEventListener('click', () => { dismissInstall(); $('installDialog').close(); });
+$('installDialogClose').addEventListener('click', () => $('installDialog').close());
+
+// --- Double authentification (Paramètres → Sécurité) ---
+function renderTwoFactor() {
+  const enabled = Boolean(currentUser?.twoFactorEnabled);
+  $('twofaBadge').textContent = t(enabled ? 'settings.twofaOn' : 'settings.twofaOff');
+  $('twofaUnavailable').classList.toggle('hidden', twoFactorAvailable || enabled);
+  $('twofaOffBox').classList.toggle('hidden', enabled || !twoFactorAvailable);
+  $('twofaOnBox').classList.toggle('hidden', !enabled);
+  if (enabled) loadTrustedDevices().catch(() => {});
+}
+function showBackupCodes(codes) {
+  shownBackupCodes = codes;
+  const list = $('twofaBackupList');
+  list.replaceChildren();
+  for (const code of codes) {
+    const item = document.createElement('li');
+    item.textContent = code;
+    list.append(item);
+  }
+  $('twofaBackupBox').classList.remove('hidden');
+}
+$('twofaEnableBtn').addEventListener('click', () => {
+  $('twofaEnableBtn').classList.add('hidden');
+  $('twofaSetupForm').classList.remove('hidden');
+  $('twofaSetupPassword').focus();
+});
+$('twofaSetupForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('settingsError').textContent = ''; $('settingsOk').textContent = '';
+  try {
+    const data = await api('/api/auth/2fa/setup', {
+      method: 'POST',
+      body: JSON.stringify({ password: $('twofaSetupPassword').value }),
+    });
+    event.target.reset();
+    $('twofaSetupForm').classList.add('hidden');
+    // QR généré côté serveur (SVG) : aucun secret ne transite par
+    // un service tiers.
+    $('twofaQr').innerHTML = data.qrSvg;
+    $('twofaManualKey').textContent = data.secret;
+    $('twofaConfirmForm').classList.remove('hidden');
+    $('twofaConfirmCode').focus();
+  } catch (error) { $('settingsError').textContent = error.message; }
+});
+$('twofaConfirmForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('settingsError').textContent = ''; $('settingsOk').textContent = '';
+  try {
+    const data = await api('/api/auth/2fa/enable', {
+      method: 'POST',
+      body: JSON.stringify({ code: $('twofaConfirmCode').value }),
+    });
+    event.target.reset();
+    $('twofaConfirmForm').classList.add('hidden');
+    if (currentUser) currentUser.twoFactorEnabled = true;
+    renderTwoFactor();
+    showBackupCodes(data.backupCodes);
+    $('settingsOk').textContent = t('settings.twofaEnabledDone');
+  } catch (error) { $('settingsError').textContent = error.message; }
+});
+$('twofaRegenForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('settingsError').textContent = ''; $('settingsOk').textContent = '';
+  try {
+    const data = await api('/api/auth/2fa/backup-codes', {
+      method: 'POST',
+      body: JSON.stringify({
+        password: $('twofaRegenPassword').value,
+        code: $('twofaRegenCode').value,
+      }),
+    });
+    event.target.reset();
+    showBackupCodes(data.backupCodes);
+  } catch (error) { $('settingsError').textContent = error.message; }
+});
+$('twofaDisableForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('settingsError').textContent = ''; $('settingsOk').textContent = '';
+  try {
+    await api('/api/auth/2fa/disable', {
+      method: 'POST',
+      body: JSON.stringify({
+        password: $('twofaDisablePassword').value,
+        code: $('twofaDisableCode').value,
+      }),
+    });
+    event.target.reset();
+    if (currentUser) currentUser.twoFactorEnabled = false;
+    $('twofaBackupBox').classList.add('hidden');
+    shownBackupCodes = [];
+    renderTwoFactor();
+    $('settingsOk').textContent = t('settings.twofaDisabledDone');
+  } catch (error) { $('settingsError').textContent = error.message; }
+});
+$('twofaBackupCopy').addEventListener('click', () => {
+  navigator.clipboard?.writeText(shownBackupCodes.join('\n'));
+});
+$('twofaBackupDownload').addEventListener('click', () => {
+  const blob = new Blob([`${shownBackupCodes.join('\n')}\n`], { type: 'text/plain' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'notave-codes-de-secours.txt';
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+$('twofaBackupDone').addEventListener('click', () => {
+  shownBackupCodes = [];
+  $('twofaBackupBox').classList.add('hidden');
+});
+async function loadTrustedDevices() {
+  const data = await api('/api/auth/2fa/trusted-devices');
+  const box = $('trustedDeviceList');
+  box.replaceChildren();
+  $('trustedDevicesEmpty').classList.toggle('hidden', data.devices.length > 0);
+  for (const device of data.devices) {
+    const row = document.createElement('div');
+    row.className = 'session-row';
+    const info = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = device.current ? t('settings.twofaTrustedCurrent') : (device.device || '');
+    const meta = document.createElement('p');
+    meta.className = 'muted';
+    meta.textContent = t('settings.sessionMeta', {
+      created: new Date(device.createdAt).toLocaleString(localeFor(getLanguage())),
+      expires: new Date(device.expiresAt).toLocaleDateString(localeFor(getLanguage())),
+    });
+    info.append(title, meta);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn small danger';
+    btn.textContent = t('settings.twofaTrustedRevoke');
+    btn.addEventListener('click', async () => {
+      try {
+        await api(`/api/auth/2fa/trusted-devices/${device.id}`, { method: 'DELETE' });
+        await loadTrustedDevices();
+      } catch (error) { $('settingsError').textContent = error.message; }
+    });
+    row.append(info, btn);
+    box.append(row);
+  }
 }

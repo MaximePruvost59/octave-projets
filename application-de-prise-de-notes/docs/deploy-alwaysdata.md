@@ -110,6 +110,7 @@ panneau alwaysdata, les étapes sont ci-dessous.
    | `SMTP_PASS` | Le mot de passe SMTP Bbox (à saisir dans le panneau uniquement ; à changer avant la mise en production si c’est encore celui partagé dans le chat) |
    | `MAIL_FROM` | `noreply.muse@bbox.fr` |
    | `SESSION_DAYS` | `30` (optionnel) |
+   | `TOTP_ENCRYPTION_KEY` | **Requise pour la double authentification** : longue chaîne aléatoire (32 caractères minimum, par exemple générée par un gestionnaire de mots de passe), à saisir uniquement dans le panneau, jamais dans le dépôt. Elle chiffre les secrets TOTP en base (AES-256-GCM). Sans elle, le site fonctionne normalement mais l’activation de la 2FA est refusée (503) et les paramètres l’indiquent. **À créer avant le déploiement qui introduit la 2FA, puis à ne plus jamais changer ni perdre** : sans la clé d’origine, les secrets deviennent illisibles et chaque compte concerné doit passer par la réinitialisation 2FA de l’admin. Garde-en une copie dans ton gestionnaire de mots de passe |
 
    Ne mets **pas** `ADMIN_USERNAME` / `ADMIN_PASSWORD` dans les
    variables du site : elles ne servent qu’au seed, lancé une fois en

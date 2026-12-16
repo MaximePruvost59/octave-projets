@@ -148,7 +148,13 @@ paths:
                   type: string
       responses:
         '200':
-          description: Connecté, cookie de session posé.
+          description: |
+            Connecté, cookie de session posé. Si le compte a la double
+            authentification activée et que l'appareil n'est pas de
+            confiance, pas de session : la réponse contient
+            `twoFactorRequired: true` et un `pendingToken` temporaire
+            (5 minutes, usage unique) à présenter à
+            `POST /api/auth/login/2fa` avec le code.
           content:
             application/json:
               schema:
@@ -156,6 +162,10 @@ paths:
                 properties:
                   user:
                     $ref: '#/components/schemas/PublicUser'
+                  twoFactorRequired:
+                    type: boolean
+                  pendingToken:
+                    type: string
         '400':
           description: Nom d'utilisateur invalide.
           content:
@@ -180,6 +190,282 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /api/auth/login/2fa:
+    post:
+      tags: [Authentification]
+      summary: Connexion, deuxième étape (code TOTP ou de secours)
+      description: |
+        Échange le `pendingToken` obtenu au login contre une session,
+        après vérification du code à 6 chiffres (fenêtre ±1 pas de
+        30 s, anti-rejeu) ou d'un code de secours (usage unique).
+        5 essais maximum par jeton. `trustDevice: true` pose un
+        cookie d'appareil de confiance (30 jours, révocable) qui
+        dispense du code aux connexions suivantes.
+      operationId: loginTwoFactor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pendingToken, code]
+              properties:
+                pendingToken:
+                  type: string
+                code:
+                  type: string
+                trustDevice:
+                  type: boolean
+      responses:
+        '200':
+          description: Connecté, cookie de session posé.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+        '401':
+          description: Jeton expiré, code incorrect ou déjà utilisé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Trop de tentatives.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/2fa/setup:
+    post:
+      tags: [Compte]
+      summary: Commencer l'activation de la double authentification
+      description: |
+        Mot de passe requis. Génère un secret TOTP en attente
+        (chiffré au repos) et renvoie la clé manuelle et le QR code
+        en SVG, généré côté serveur. Le secret ne devient actif
+        qu'après confirmation par `POST /api/auth/2fa/enable`.
+        503 si le serveur n'a pas de clé de chiffrement configurée.
+      operationId: twoFactorSetup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Secret en attente et QR code.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret:
+                    type: string
+                  qrSvg:
+                    type: string
+        '400':
+          description: Double authentification déjà activée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Mot de passe incorrect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Double authentification non configurée sur le serveur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/2fa/enable:
+    post:
+      tags: [Compte]
+      summary: Confirmer l'activation par un code
+      description: |
+        Vérifie le premier code, active la 2FA et renvoie 8 codes
+        de secours affichés une seule fois (stockés hachés, usage
+        unique).
+      operationId: twoFactorEnable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+      responses:
+        '200':
+          description: Activée, codes de secours à conserver.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  backupCodes:
+                    type: array
+                    items:
+                      type: string
+        '401':
+          description: Code incorrect ou expiré.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/2fa/disable:
+    post:
+      tags: [Compte]
+      summary: Désactiver la double authentification
+      description: Mot de passe et code actuel (TOTP ou secours) requis. Efface secret, codes de secours, appareils de confiance et connexions en attente.
+      operationId: twoFactorDisable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              properties:
+                password:
+                  type: string
+                code:
+                  type: string
+      responses:
+        '200':
+          description: Désactivée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '401':
+          description: Mot de passe ou code incorrect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/2fa/backup-codes:
+    post:
+      tags: [Compte]
+      summary: Régénérer les codes de secours
+      description: Mot de passe et code actuel requis. Les anciens codes sont invalidés, 8 nouveaux sont renvoyés une seule fois.
+      operationId: twoFactorBackupCodes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              properties:
+                password:
+                  type: string
+                code:
+                  type: string
+      responses:
+        '200':
+          description: Nouveaux codes de secours.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  backupCodes:
+                    type: array
+                    items:
+                      type: string
+        '401':
+          description: Mot de passe ou code incorrect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/2fa/trusted-devices:
+    get:
+      tags: [Compte]
+      summary: Appareils de confiance du compte
+      operationId: listTrustedDevices
+      responses:
+        '200':
+          description: Liste des appareils dispensés du code (30 jours).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        current:
+                          type: boolean
+                        device:
+                          type: string
+                          nullable: true
+                        createdAt:
+                          type: string
+                          format: date-time
+                        expiresAt:
+                          type: string
+                          format: date-time
+
+  /api/auth/2fa/trusted-devices/{id}:
+    delete:
+      tags: [Compte]
+      summary: Révoquer un appareil de confiance
+      operationId: deleteTrustedDevice
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Appareil retiré.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '404':
+          description: Appareil introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
 
   /api/auth/logout:
     post:
@@ -214,6 +500,9 @@ paths:
                 properties:
                   emailResetAvailable:
                     type: boolean
+                  twoFactorAvailable:
+                    type: boolean
+                    description: Vrai si la double authentification est configurée sur le serveur (variable TOTP_ENCRYPTION_KEY présente).
 
   /api/auth/forgot-password:
     post:
@@ -1806,6 +2095,46 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/admin/users/{id}/reset-2fa:
+    post:
+      tags: [Admin]
+      summary: Réinitialiser la double authentification d'un utilisateur
+      description: |
+        Secours en cas de perte du téléphone et des codes : efface
+        secret, codes de secours, appareils de confiance, connexions
+        en attente et sessions du compte. Un admin ne peut pas
+        réinitialiser sa propre 2FA par cette route.
+      operationId: adminResetTwoFactor
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Double authentification réinitialisée.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '400':
+          description: Réinitialisation de sa propre 2FA refusée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Utilisateur introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+
 components:
   securitySchemes:
     session:
@@ -1861,6 +2190,9 @@ components:
         mustChangePassword:
           type: boolean
           description: 'Vrai après un reset admin par mot de passe temporaire : le compte doit choisir un nouveau mot de passe (le front affiche une invitation, sans bloquer l’application).'
+        twoFactorEnabled:
+          type: boolean
+          description: Vrai si la double authentification TOTP est activée sur le compte.
     Session:
       type: object
       properties:
@@ -1888,6 +2220,7 @@ components:
       description: |
         Vue administrateur d'un compte : champs réels renvoyés par
         GET /api/admin/users (ni `language`, ni `color`).
+        `twoFactorEnabled` indique si la 2FA TOTP est activée.
       properties:
         id:
           type: integer

@@ -1313,3 +1313,50 @@ test('export JSON : images embarquées en base64, Markdown en références', () 
   const bare = JSON.parse(buildExport([{ ...note, images: undefined }], 'json'));
   assert.deepEqual(bare.notes[0].images, []);
 });
+
+// --- Double authentification TOTP ---
+import {
+  base32Decode, base32Encode, decryptTotpSecret, encryptTotpSecret,
+  generateBackupCodes, generateTotpSecret, totpCodeAt, verifyTotpCode,
+} from '../src/totp.js';
+
+test('TOTP : vecteur RFC 6238 (secret ASCII, SHA-1, 6 chiffres)', () => {
+  const secret = base32Encode(Buffer.from('12345678901234567890'));
+  assert.equal(secret, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+  // T=59 s -> compteur 1 -> 94287082 en 8 chiffres, donc 287082.
+  assert.equal(totpCodeAt(secret, 1), '287082');
+  assert.equal(verifyTotpCode(secret, '287082', 59_000), 1);
+  // Fenêtre ±1 pas : accepté à T=89 s (compteur 2), refusé à T=119 s.
+  assert.equal(verifyTotpCode(secret, '287082', 89_000), 1);
+  assert.equal(verifyTotpCode(secret, '287082', 119_000), null);
+  assert.equal(verifyTotpCode(secret, '000000', 59_000), null);
+  assert.equal(verifyTotpCode(secret, 'abcdef', 59_000), null);
+});
+
+test('TOTP : secret chiffré au repos, jamais en clair, clé requise', () => {
+  const secret = generateTotpSecret();
+  assert.match(secret, /^[A-Z2-7]{32}$/);
+  assert.deepEqual(base32Decode(secret).length, 20);
+  const previous = process.env.TOTP_ENCRYPTION_KEY;
+  delete process.env.TOTP_ENCRYPTION_KEY;
+  assert.throws(() => encryptTotpSecret(secret), /pas configurée/);
+  process.env.TOTP_ENCRYPTION_KEY = 'cle-de-test-totp-notave-0123456789';
+  try {
+    const stored = encryptTotpSecret(secret);
+    assert.match(stored, /^v1:/);
+    assert.ok(!stored.includes(secret));
+    assert.equal(decryptTotpSecret(stored), secret);
+    process.env.TOTP_ENCRYPTION_KEY = 'autre-cle-de-test-0123456789abcd';
+    assert.throws(() => decryptTotpSecret(stored), /pas configurée/);
+  } finally {
+    if (previous === undefined) delete process.env.TOTP_ENCRYPTION_KEY;
+    else process.env.TOTP_ENCRYPTION_KEY = previous;
+  }
+});
+
+test('TOTP : 8 codes de secours lisibles et distincts', () => {
+  const codes = generateBackupCodes();
+  assert.equal(codes.length, 8);
+  assert.equal(new Set(codes).size, 8);
+  for (const code of codes) assert.match(code, /^[A-Z2-9]{5}(-[A-Z2-9]{5}){3}$/);
+});

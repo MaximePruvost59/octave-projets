@@ -20,7 +20,7 @@ export async function handleAdmin(req, res, pathname) {
 
   if (req.method === 'GET' && pathname === '/api/admin/users') {
     const { rows } = await query(
-      `SELECT u.id, u.username, u.email, u.role, u.disabled_at, u.created_at,
+      `SELECT u.id, u.username, u.email, u.role, u.disabled_at, u.created_at, u.totp_enabled_at,
          (SELECT count(*) FROM notes n WHERE n.owner_id = u.id AND n.deleted_at IS NULL)::int AS notes_count,
          (SELECT count(*) FROM note_shares s JOIN notes n ON n.id = s.note_id
            WHERE s.user_id = u.id AND n.deleted_at IS NULL)::int AS shares_received,
@@ -35,6 +35,7 @@ export async function handleAdmin(req, res, pathname) {
         email: r.email || null,
         role: r.role,
         disabled: Boolean(r.disabled_at),
+        twoFactorEnabled: Boolean(r.totp_enabled_at),
         createdAt: r.created_at,
         notesCount: r.notes_count,
         sharesReceived: r.shares_received,
@@ -124,6 +125,8 @@ export async function handleAdmin(req, res, pathname) {
     // mode mot de passe temporaire, le code de récupération (en mode
     // code de récupération, un nouveau code est généré ci-dessous).
     await query('DELETE FROM password_reset_tokens WHERE user_id = $1', [rows[0].id]);
+    await query('DELETE FROM trusted_devices WHERE user_id = $1', [rows[0].id]);
+    await query('DELETE FROM totp_pending_logins WHERE user_id = $1', [rows[0].id]);
     if (mode === 'temporary-password') {
       const temporaryPassword = generateTemporaryPassword();
       const expiresAt = new Date(Date.now() + temporaryPasswordHours * 3600_000);
@@ -178,6 +181,29 @@ export async function handleAdmin(req, res, pathname) {
     }
     return sendJson(res, 200, { ok: true });
   }
+
+  // Réinitialisation 2FA par l’admin : secours quand l’utilisateur
+  // a perdu son téléphone et ses codes. Efface secret, codes de
+  // secours, appareils de confiance, connexions en attente et
+  // sessions. Un admin ne réinitialise pas sa propre 2FA ici.
+  const reset2faMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/reset-2fa$/);
+  if (reset2faMatch && req.method === 'POST') {
+    const { rows } = await query('SELECT id FROM users WHERE id = $1', [reset2faMatch[1]]);
+    if (!rows[0]) throw new HttpError(404, serverT(userLanguage(admin), 'error.userNotFound'));
+    if (Number(rows[0].id) === Number(admin.id)) {
+      throw new HttpError(400, serverT(userLanguage(admin), 'error.cannotResetSelf'));
+    }
+    await query(
+      `UPDATE users SET totp_secret_encrypted = NULL, totp_pending_secret_encrypted = NULL,
+         totp_enabled_at = NULL, totp_last_counter = NULL WHERE id = $1`, [rows[0].id],
+    );
+    await query('DELETE FROM totp_backup_codes WHERE user_id = $1', [rows[0].id]);
+    await query('DELETE FROM trusted_devices WHERE user_id = $1', [rows[0].id]);
+    await query('DELETE FROM totp_pending_logins WHERE user_id = $1', [rows[0].id]);
+    await query('DELETE FROM sessions WHERE user_id = $1', [rows[0].id]);
+    return sendJson(res, 200, { ok: true });
+  }
+
 
   throw new HttpError(404, serverT(userLanguage(admin), 'error.routeNotFound'));
 }

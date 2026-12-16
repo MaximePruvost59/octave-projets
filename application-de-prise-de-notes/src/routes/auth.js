@@ -22,6 +22,41 @@ import { describeUserAgent } from '../user-agent.js';
 import { appBaseUrl, resetTokenMinutes, temporaryPasswordHours } from '../config.js';
 import { acceptLanguage, normalizeLanguage, serverT, userLanguage } from '../i18n.js';
 import { normalizeColor } from '../colors.js';
+import { cookieSecure } from '../config.js';
+import {
+  PENDING_LOGIN_MAX_ATTEMPTS, PENDING_LOGIN_MINUTES, TRUSTED_DEVICE_DAYS,
+  decryptTotpSecret, encryptTotpSecret, generateBackupCodes, generateTotpSecret,
+  hashBackupCodes, matchBackupCode, totpConfigured, totpQrSvg, verifyTotpCode,
+} from '../totp.js';
+
+// Cookie d’appareil de confiance : même logique de préfixe que la
+// session (__Host- en HTTPS), httpOnly, 30 jours.
+const trustCookieName = cookieSecure ? '__Host-notave-trust' : 'notave-trust';
+function trustCookie(token, maxAge) {
+  return [
+    `${trustCookieName}=${encodeURIComponent(token)}`,
+    'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`,
+    ...(cookieSecure ? ['Secure'] : []),
+  ].join('; ');
+}
+function trustToken(req) {
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === trustCookieName) {
+      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return part.slice(i + 1).trim(); }
+    }
+  }
+  return null;
+}
+
+// Invalide tout ce qui permettrait de contourner la 2FA ou de
+// prolonger un accès après un changement de mot de passe :
+// appareils de confiance et connexions en attente de code.
+async function clearTwoFactorBypasses(client, userId) {
+  await client.query('DELETE FROM trusted_devices WHERE user_id = $1', [userId]);
+  await client.query('DELETE FROM totp_pending_logins WHERE user_id = $1', [userId]);
+}
+
 
 export async function handleAuth(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/auth/register') {
@@ -74,8 +109,108 @@ export async function handleAuth(req, res, pathname) {
       throw new HttpError(401, serverT(lang, 'error.passwordExpired'));
     }
     clearAuthFailures(rateKey);
+    // Compte protégé par 2FA : sauf appareil de confiance valide,
+    // pas de session tout de suite — un jeton temporaire (5 min,
+    // usage unique, 5 essais) attend le code TOTP ou de secours.
+    if (rows[0].totp_enabled_at) {
+      const presented = trustToken(req);
+      let trusted = false;
+      if (presented) {
+        const found = await query(
+          'SELECT id FROM trusted_devices WHERE user_id = $1 AND token_hash = $2 AND expires_at > now()',
+          [rows[0].id, tokenHash(presented)],
+        );
+        trusted = Boolean(found.rows[0]);
+      }
+      if (!trusted) {
+        const pendingToken = randomBytes(32).toString('base64url');
+        await query('DELETE FROM totp_pending_logins WHERE user_id = $1', [rows[0].id]);
+        await query(
+          `INSERT INTO totp_pending_logins(user_id, token_hash, expires_at)
+           VALUES ($1, $2, now() + ($3 || ' minutes')::interval)`,
+          [rows[0].id, tokenHash(pendingToken), String(PENDING_LOGIN_MINUTES)],
+        );
+        return sendJson(res, 200, { twoFactorRequired: true, pendingToken });
+      }
+    }
     await createSession(req, res, rows[0].id);
     return sendJson(res, 200, { user: publicUser(rows[0]) });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/login/2fa') {
+    const input = await readJson(req);
+    const pendingToken = typeof input.pendingToken === 'string' ? input.pendingToken : '';
+    const code = typeof input.code === 'string' ? input.code : '';
+    const invalid = () => new HttpError(401, serverT(acceptLanguage(req), 'error.twofaPendingInvalid'));
+    if (!pendingToken) throw invalid();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `SELECT p.id AS pending_id, p.attempts, p.expires_at, u.*
+         FROM totp_pending_logins p JOIN users u ON u.id = p.user_id
+         WHERE p.token_hash = $1 FOR UPDATE OF p`,
+        [tokenHash(pendingToken)],
+      );
+      const row = rows[0];
+      if (!row || new Date(row.expires_at) <= new Date() || !row.totp_enabled_at) {
+        if (row) await client.query('DELETE FROM totp_pending_logins WHERE id = $1', [row.pending_id]);
+        await client.query('COMMIT');
+        throw invalid();
+      }
+      const lang = userLanguage(row);
+      const rateKey = checkAuthRate(req, row.username);
+      let accepted = false;
+      const secret = decryptTotpSecret(row.totp_secret_encrypted, lang);
+      const counter = verifyTotpCode(secret, code);
+      if (counter !== null && (row.totp_last_counter === null || counter > Number(row.totp_last_counter))) {
+        await client.query('UPDATE users SET totp_last_counter = $1 WHERE id = $2', [counter, row.id]);
+        accepted = true;
+      } else if (counter === null) {
+        const { rows: backupRows } = await client.query(
+          'SELECT id, code_hash, used_at FROM totp_backup_codes WHERE user_id = $1', [row.id],
+        );
+        const match = await matchBackupCode(backupRows, code);
+        if (match) {
+          await client.query('UPDATE totp_backup_codes SET used_at = now() WHERE id = $1', [match.id]);
+          accepted = true;
+        }
+      }
+      if (!accepted) {
+        recordAuthFailure(rateKey);
+        const attempts = row.attempts + 1;
+        if (attempts >= PENDING_LOGIN_MAX_ATTEMPTS) {
+          await client.query('DELETE FROM totp_pending_logins WHERE id = $1', [row.pending_id]);
+        } else {
+          await client.query('UPDATE totp_pending_logins SET attempts = $1 WHERE id = $2', [attempts, row.pending_id]);
+        }
+        await client.query('COMMIT');
+        throw new HttpError(401, serverT(lang, 'error.twofaCodeInvalid'));
+      }
+      if (row.disabled_at) {
+        await client.query('ROLLBACK');
+        throw new HttpError(403, serverT(lang, 'error.accountDisabled'));
+      }
+      await client.query('DELETE FROM totp_pending_logins WHERE id = $1', [row.pending_id]);
+      clearAuthFailures(rateKey);
+      if (input.trustDevice === true) {
+        const token = randomBytes(32).toString('base64url');
+        const userAgent = typeof req.headers['user-agent'] === 'string'
+          ? req.headers['user-agent'].slice(0, 512) : null;
+        await client.query(
+          `INSERT INTO trusted_devices(user_id, token_hash, user_agent, expires_at)
+           VALUES ($1, $2, $3, now() + ($4 || ' days')::interval)`,
+          [row.id, tokenHash(token), userAgent, String(TRUSTED_DEVICE_DAYS)],
+        );
+        appendSetCookie(res, trustCookie(token, TRUSTED_DEVICE_DAYS * 86400));
+      }
+      await client.query('COMMIT');
+      await createSession(req, res, row.id);
+      return sendJson(res, 200, { user: publicUser(row) });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
   }
 
   if (req.method === 'POST' && pathname === '/api/auth/reset-password') {
@@ -122,6 +257,7 @@ export async function handleAuth(req, res, pathname) {
       );
       await client.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
       await client.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [user.id]);
+      await clearTwoFactorBypasses(client, user.id);
       await client.query('COMMIT');
       clearAuthFailures(rateKey);
       return sendJson(res, 200, { ok: true, recoveryCode });
@@ -132,7 +268,7 @@ export async function handleAuth(req, res, pathname) {
   }
 
   if (req.method === 'GET' && pathname === '/api/auth/config') {
-    return sendJson(res, 200, { emailResetAvailable: smtpConfigured() });
+    return sendJson(res, 200, { emailResetAvailable: smtpConfigured(), twoFactorAvailable: totpConfigured() });
   }
 
   if (req.method === 'POST' && pathname === '/api/auth/forgot-password') {
@@ -224,6 +360,7 @@ export async function handleAuth(req, res, pathname) {
       await client.query('UPDATE password_reset_tokens SET used_at = now() WHERE id = $1', [row.token_id]);
       await client.query('DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL', [row.user_id]);
       await client.query('DELETE FROM sessions WHERE user_id = $1', [row.user_id]);
+      await clearTwoFactorBypasses(client, row.user_id);
       await client.query('COMMIT');
       return sendJson(res, 200, { ok: true });
     } catch (error) {
@@ -319,6 +456,7 @@ export async function handleAuth(req, res, pathname) {
     const token = sessionToken(req);
     await query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [user.id, tokenHash(token)]);
     await query('DELETE FROM password_reset_tokens WHERE user_id = $1', [user.id]);
+    await clearTwoFactorBypasses({ query }, user.id);
     return sendJson(res, 200, { ok: true });
   }
 
@@ -377,6 +515,166 @@ export async function handleAuth(req, res, pathname) {
     );
     return sendJson(res, 200, { user: publicUser(rows[0]) });
   }
+
+  // --- Double authentification TOTP (compte connecté) ---
+  // Activation en 3 étapes : mot de passe -> secret + QR (en
+  // attente) -> confirmation par code, codes de secours affichés
+  // une seule fois. Le secret en attente n’est jamais utilisable
+  // pour se connecter tant qu’il n’est pas confirmé.
+  if (req.method === 'POST' && pathname === '/api/auth/2fa/setup') {
+    const input = await readJson(req);
+    const lang = userLanguage(user);
+    if (!totpConfigured()) throw new HttpError(503, serverT(lang, 'error.twofaNotConfigured'));
+    const { rows } = await query('SELECT username, password_hash, totp_enabled_at FROM users WHERE id = $1', [user.id]);
+    if (rows[0].totp_enabled_at) throw new HttpError(400, serverT(lang, 'error.twofaAlreadyEnabled'));
+    if (!(await verifySecret(input.password || '', rows[0].password_hash))) {
+      throw new HttpError(401, serverT(lang, 'error.passwordWrong'));
+    }
+    const secret = generateTotpSecret();
+    await query('UPDATE users SET totp_pending_secret_encrypted = $1 WHERE id = $2',
+      [encryptTotpSecret(secret, lang), user.id]);
+    return sendJson(res, 200, {
+      secret,
+      qrSvg: totpQrSvg(rows[0].username, secret),
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/2fa/enable') {
+    const input = await readJson(req);
+    const lang = userLanguage(user);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        'SELECT totp_pending_secret_encrypted, totp_enabled_at FROM users WHERE id = $1 FOR UPDATE', [user.id],
+      );
+      if (rows[0].totp_enabled_at) throw new HttpError(400, serverT(lang, 'error.twofaAlreadyEnabled'));
+      if (!rows[0].totp_pending_secret_encrypted) throw new HttpError(400, serverT(lang, 'error.twofaNotEnabled'));
+      const secret = decryptTotpSecret(rows[0].totp_pending_secret_encrypted, lang);
+      const counter = verifyTotpCode(secret, typeof input.code === 'string' ? input.code : '');
+      if (counter === null) throw new HttpError(401, serverT(lang, 'error.twofaCodeInvalid'));
+      const backupCodes = generateBackupCodes();
+      const hashes = await hashBackupCodes(backupCodes);
+      await client.query(
+        `UPDATE users SET totp_secret_encrypted = totp_pending_secret_encrypted,
+           totp_pending_secret_encrypted = NULL, totp_enabled_at = now(), totp_last_counter = $1
+         WHERE id = $2`,
+        [counter, user.id],
+      );
+      await client.query('DELETE FROM totp_backup_codes WHERE user_id = $1', [user.id]);
+      for (const hash of hashes) {
+        // eslint-disable-next-line no-await-in-loop
+        await client.query('INSERT INTO totp_backup_codes(user_id, code_hash) VALUES ($1, $2)', [user.id, hash]);
+      }
+      await client.query('COMMIT');
+      // Affichés une seule fois : seul leur hash est conservé.
+      return sendJson(res, 200, { ok: true, backupCodes });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
+  }
+
+  // Vérifie mot de passe + code actuel (TOTP ou secours) pour les
+  // actions sensibles 2FA. Renvoie la ligne utilisateur verrouillée
+  // dans la transaction de l’appelant.
+  async function verifyTwoFactorAction(client, input, lang) {
+    const { rows } = await client.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [user.id]);
+    const row = rows[0];
+    if (!row.totp_enabled_at) throw new HttpError(400, serverT(lang, 'error.twofaNotEnabled'));
+    if (!(await verifySecret(input.password || '', row.password_hash))) {
+      throw new HttpError(401, serverT(lang, 'error.passwordWrong'));
+    }
+    const secret = decryptTotpSecret(row.totp_secret_encrypted, lang);
+    const counter = verifyTotpCode(secret, typeof input.code === 'string' ? input.code : '');
+    if (counter !== null && (row.totp_last_counter === null || counter > Number(row.totp_last_counter))) {
+      await client.query('UPDATE users SET totp_last_counter = $1 WHERE id = $2', [counter, user.id]);
+      return row;
+    }
+    if (counter === null) {
+      const { rows: backupRows } = await client.query(
+        'SELECT id, code_hash, used_at FROM totp_backup_codes WHERE user_id = $1', [user.id],
+      );
+      const match = await matchBackupCode(backupRows, typeof input.code === 'string' ? input.code : '');
+      if (match) {
+        await client.query('UPDATE totp_backup_codes SET used_at = now() WHERE id = $1', [match.id]);
+        return row;
+      }
+    }
+    throw new HttpError(401, serverT(lang, 'error.twofaCodeInvalid'));
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/2fa/disable') {
+    const input = await readJson(req);
+    const lang = userLanguage(user);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await verifyTwoFactorAction(client, input, lang);
+      await client.query(
+        `UPDATE users SET totp_secret_encrypted = NULL, totp_pending_secret_encrypted = NULL,
+           totp_enabled_at = NULL, totp_last_counter = NULL WHERE id = $1`, [user.id],
+      );
+      await client.query('DELETE FROM totp_backup_codes WHERE user_id = $1', [user.id]);
+      await clearTwoFactorBypasses(client, user.id);
+      await client.query('COMMIT');
+      appendSetCookie(res, trustCookie('', 0));
+      return sendJson(res, 200, { ok: true });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/2fa/backup-codes') {
+    const input = await readJson(req);
+    const lang = userLanguage(user);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await verifyTwoFactorAction(client, input, lang);
+      const backupCodes = generateBackupCodes();
+      const hashes = await hashBackupCodes(backupCodes);
+      await client.query('DELETE FROM totp_backup_codes WHERE user_id = $1', [user.id]);
+      for (const hash of hashes) {
+        // eslint-disable-next-line no-await-in-loop
+        await client.query('INSERT INTO totp_backup_codes(user_id, code_hash) VALUES ($1, $2)', [user.id, hash]);
+      }
+      await client.query('COMMIT');
+      return sendJson(res, 200, { ok: true, backupCodes });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
+  }
+
+  if (req.method === 'GET' && pathname === '/api/auth/2fa/trusted-devices') {
+    const presented = trustToken(req);
+    const { rows } = await query(
+      `SELECT id, token_hash, user_agent, created_at, expires_at FROM trusted_devices
+       WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC`, [user.id],
+    );
+    return sendJson(res, 200, {
+      devices: rows.map((r) => ({
+        id: Number(r.id),
+        current: presented ? tokenHash(presented) === r.token_hash : false,
+        device: describeUserAgent(r.user_agent, userLanguage(user)),
+        createdAt: r.created_at,
+        expiresAt: r.expires_at,
+      })),
+    });
+  }
+
+  const trustMatch = pathname.match(/^\/api\/auth\/2fa\/trusted-devices\/(\d+)$/);
+  if (trustMatch && req.method === 'DELETE') {
+    const { rows } = await query(
+      'DELETE FROM trusted_devices WHERE id = $1 AND user_id = $2 RETURNING id',
+      [trustMatch[1], user.id],
+    );
+    if (!rows[0]) throw new HttpError(404, serverT(userLanguage(user), 'error.sessionNotFound'));
+    return sendJson(res, 200, { ok: true });
+  }
+
 
   throw new HttpError(404, serverT(userLanguage(user), 'error.routeNotFound'));
 }

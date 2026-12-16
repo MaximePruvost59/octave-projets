@@ -27,6 +27,7 @@ import { handleAdmin } from './routes/admin.js';
 import { handleNotes } from './routes/notes.js';
 import { handleImages } from './routes/images.js';
 import { acceptLanguage, serverT } from './i18n.js';
+import { icons } from './icons.js';
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -47,6 +48,10 @@ const staticFiles = {
   '/theme.js': ['theme.js', 'text/javascript; charset=utf-8'],
   '/email-domains.js': ['email-domains.js', 'text/javascript; charset=utf-8'],
   '/openapi.yaml': ['../docs/openapi.yaml', 'application/yaml; charset=utf-8'],
+  // PWA : manifest et service worker. Les icônes (logo N en lignes)
+  // sont servies depuis src/icons.js (base64), voir plus bas.
+  '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
+  '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
 };
 
 async function handleApi(req, res, url) {
@@ -81,7 +86,7 @@ const server = createServer(async (req, res) => {
   // img-src 'self' couvre les images de notes servies par l’API
   // (même origine, session requise) ; data: sert aux aperçus locaux
   // du dialogue d’ajout. Aucune image distante n’est chargée.
-  res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'");
   // HSTS en production (HTTPS) : le navigateur refuse ensuite tout
   // accès en HTTP au domaine, ce qui protège le cookie de session.
   if (cookieSecure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -91,10 +96,22 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    // Icônes PWA : buffers décodés depuis le base64 de src/icons.js.
+    // Cache d'un jour : elles changent rarement, et le service worker
+    // versionne de toute façon son app shell.
+    const icon = icons[url.pathname];
+    if (icon) {
+      if (req.method !== 'GET') throw new HttpError(404, serverT(acceptLanguage(req), 'error.pageNotFound'));
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+      return res.end(icon);
+    }
     const file = staticFiles[url.pathname];
     if (!file || req.method !== 'GET') throw new HttpError(404, serverT(acceptLanguage(req), 'error.pageNotFound'));
     const content = await readFile(path.join(publicDir, file[0]));
-    res.writeHead(200, { 'Content-Type': file[1], 'Cache-Control': 'no-cache' });
+    // Le service worker ne doit jamais être servi depuis un cache
+    // HTTP périmé, sinon ses mises à jour sont retardées.
+    const cacheControl = url.pathname === '/sw.js' ? 'no-store' : 'no-cache';
+    res.writeHead(200, { 'Content-Type': file[1], 'Cache-Control': cacheControl });
     res.end(content);
   } catch (error) {
     if (error instanceof HttpError) return sendJson(res, error.status, { error: error.message });

@@ -6,6 +6,14 @@
   <title data-i18n="app.title">Notave — Vos notes, simplement</title>
   <meta name="description" data-i18n-content="app.description" content="Notave, l’application de notes Material 3 : notes personnelles, partages, étiquettes et corbeille.">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#904a57">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Notave">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -69,6 +77,8 @@
             <label id="emailLabel" class="hidden">Adresse e-mail (optionnel)<span class="email-field"><input id="email" type="email" autocomplete="email" maxlength="254" data-i18n-placeholder="auth.emailPlaceholder" placeholder="vous@exemple.fr"><span id="emailSuggest" class="email-suggest hidden"></span></span></label>
             <label id="passwordLabel">Mot de passe<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
             <label id="recoveryLabel" class="hidden">Code de récupération<input id="recoveryCode" autocomplete="off" data-i18n-placeholder="auth.recoveryPlaceholder" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
+            <label id="twofaLabel" class="hidden"><span data-i18n="auth.twofaCode">Code de vérification</span><input id="twofaCode" autocomplete="one-time-code" inputmode="numeric"></label>
+            <label id="twofaTrustLabel" class="hidden checkbox-row"><input id="twofaTrust" type="checkbox"> <span data-i18n="auth.twofaTrust">Faire confiance à cet appareil pendant 30 jours</span></label>
             <p id="authError" class="error" role="alert"></p>
             <p id="authOk" class="ok" role="status"></p>
             <button id="authSubmit" class="btn primary wide" type="submit">Se connecter</button>
@@ -94,6 +104,15 @@
 
         <div id="appViews" class="hidden">
           <section id="view-notes" class="view">
+            <div id="installBanner" class="install-banner hidden">
+              <img src="/icon-192.png" alt="" width="44" height="44">
+              <div class="install-banner-text">
+                <strong data-i18n="install.bannerTitle">Installer Notave</strong>
+                <p class="muted" data-i18n="install.bannerText">Ajoutez Notave à votre écran d’accueil pour l’ouvrir comme une application.</p>
+              </div>
+              <button id="installBannerBtn" class="btn primary small" type="button" data-i18n="install.install">Installer</button>
+              <button id="installBannerLater" class="btn ghost small" type="button" data-i18n="install.later">Plus tard</button>
+            </div>
             <p class="view-subtitle muted" id="notesSubtitle"></p>
             <div class="search-row">
               <input id="search" type="search" data-i18n-placeholder="notes.searchPlaceholder" placeholder="Rechercher une note" data-i18n-aria-label="notes.searchPlaceholder" aria-label="Rechercher">
@@ -130,6 +149,7 @@
               <a class="btn ghost small" href="#settings-security" data-i18n="settings.security">Sécurité</a>
               <a class="btn ghost small" href="#settings-sessions" data-i18n="settings.sessions">Sessions</a>
               <a class="btn ghost small" href="#settings-data" data-i18n="settings.data">Mes données</a>
+              <a class="btn ghost small" href="#settings-application" data-i18n="settings.application">Application</a>
               <a class="btn ghost small" href="#settings-danger" data-i18n="settings.danger">Zone sensible</a>
             </nav>
 
@@ -192,9 +212,56 @@
               </form>
               <div class="twofa-row">
                 <strong data-i18n="settings.twofa">Vérification en deux étapes</strong>
-                <span class="badge" data-i18n="settings.twofaSoon">En préparation</span>
+                <span id="twofaBadge" class="badge">—</span>
               </div>
-              <p class="muted" data-i18n="settings.twofaIntro">La double authentification arrivera dans une prochaine mise à jour.</p>
+              <p class="muted" data-i18n="settings.twofaIntro">Un code à 6 chiffres de votre application d’authentification sera demandé à la connexion, en plus du mot de passe.</p>
+              <p id="twofaUnavailable" class="hint hidden" data-i18n="settings.twofaUnavailable">La double authentification n’est pas configurée sur ce serveur.</p>
+              <div id="twofaOffBox">
+                <button id="twofaEnableBtn" class="btn primary" type="button" data-i18n="settings.twofaEnable">Activer</button>
+                <form id="twofaSetupForm" class="hidden">
+                  <p class="muted" data-i18n="settings.twofaStepPassword">Étape 1 sur 3 — confirmez votre mot de passe</p>
+                  <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="twofaSetupPassword" type="password" autocomplete="current-password" required></label>
+                  <button class="btn primary" type="submit" data-i18n="settings.twofaContinue">Continuer</button>
+                </form>
+                <form id="twofaConfirmForm" class="hidden">
+                  <p class="muted" data-i18n="settings.twofaStepScan">Étape 2 sur 3 — scannez ce code avec votre application d’authentification, ou saisissez la clé manuellement</p>
+                  <div id="twofaQr" class="twofa-qr" aria-hidden="true"></div>
+                  <p class="muted"><span data-i18n="settings.twofaManualKey">Clé manuelle</span> : <code id="twofaManualKey"></code></p>
+                  <p class="muted" data-i18n="settings.twofaStepConfirm">Étape 3 sur 3 — saisissez le code à 6 chiffres affiché par l’application</p>
+                  <label><span data-i18n="settings.twofaCode">Code à 6 chiffres</span><input id="twofaConfirmCode" autocomplete="one-time-code" inputmode="numeric" required></label>
+                  <button class="btn primary" type="submit" data-i18n="settings.twofaConfirmEnable">Activer la vérification</button>
+                </form>
+              </div>
+              <div id="twofaOnBox" class="hidden">
+                <form id="twofaRegenForm">
+                  <h4 data-i18n="settings.twofaRegen">Régénérer les codes de secours</h4>
+                  <p class="muted" data-i18n="settings.twofaRegenIntro">Invalide les anciens codes. Mot de passe et code actuel requis.</p>
+                  <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="twofaRegenPassword" type="password" autocomplete="current-password" required></label>
+                  <label><span data-i18n="settings.twofaCode">Code à 6 chiffres</span><input id="twofaRegenCode" autocomplete="one-time-code" inputmode="numeric" required></label>
+                  <button class="btn" type="submit" data-i18n="settings.twofaRegen">Régénérer les codes de secours</button>
+                </form>
+                <h4 data-i18n="settings.twofaTrusted">Appareils de confiance</h4>
+                <p class="muted" data-i18n="settings.twofaTrustedIntro">Sur ces appareils, le code n’est pas demandé pendant 30 jours.</p>
+                <div id="trustedDeviceList"></div>
+                <p id="trustedDevicesEmpty" class="empty hidden" data-i18n="settings.twofaTrustedEmpty">Aucun appareil de confiance.</p>
+                <form id="twofaDisableForm">
+                  <h4 data-i18n="settings.twofaDisable">Désactiver</h4>
+                  <p class="muted" data-i18n="settings.twofaDisableIntro">Mot de passe et code actuel requis. Les codes de secours et appareils de confiance seront effacés.</p>
+                  <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="twofaDisablePassword" type="password" autocomplete="current-password" required></label>
+                  <label><span data-i18n="settings.twofaCode">Code à 6 chiffres</span><input id="twofaDisableCode" autocomplete="one-time-code" inputmode="numeric" required></label>
+                  <button class="btn danger" type="submit" data-i18n="settings.twofaDisable">Désactiver</button>
+                </form>
+              </div>
+              <div id="twofaBackupBox" class="hidden">
+                <h4 data-i18n="settings.twofaBackupTitle">Vos codes de secours</h4>
+                <p class="muted" data-i18n="settings.twofaBackupIntro">Notez ces 8 codes en lieu sûr : ils ne seront plus jamais affichés. Chacun ne peut servir qu’une seule fois, si vous perdez votre téléphone.</p>
+                <ul id="twofaBackupList" class="backup-codes"></ul>
+                <div class="export-actions">
+                  <button id="twofaBackupCopy" class="btn" type="button" data-i18n="settings.twofaBackupCopy">Copier les codes</button>
+                  <button id="twofaBackupDownload" class="btn" type="button" data-i18n="settings.twofaBackupDownload">Télécharger (.txt)</button>
+                  <button id="twofaBackupDone" class="btn primary" type="button" data-i18n="settings.twofaBackupDone">Je les ai notés</button>
+                </div>
+              </div>
             </div>
 
             <div class="settings-card" id="settings-sessions">
@@ -212,6 +279,13 @@
                 <a class="btn" href="/api/notes/export?format=md" download data-i18n="account.exportMd">Exporter (.md)</a>
                 <a class="btn" href="/api/notes/export?format=json" download data-i18n="account.exportJson">Exporter (.json)</a>
               </div>
+            </div>
+
+            <div class="settings-card" id="settings-application">
+              <h3 data-i18n="settings.application">Application</h3>
+              <p class="muted" data-i18n="settings.applicationIntro">Installez Notave sur votre écran d’accueil pour l’ouvrir comme une application.</p>
+              <p id="installState" class="ok hidden" data-i18n="install.installed">Notave est installée sur cet appareil.</p>
+              <button id="installSettingsBtn" class="btn primary" type="button" data-i18n="install.install">Installer</button>
             </div>
 
             <div class="settings-card danger-zone" id="settings-danger">
@@ -351,6 +425,30 @@
       <span class="fab-label" data-i18n="notes.new">Nouvelle note</span>
     </button>
   </div>
+
+  <dialog id="installDialog" aria-labelledby="installDialogTitle">
+    <div class="dialog-head">
+      <h2 id="installDialogTitle" data-i18n="install.dialogTitle">Installer Notave</h2>
+      <button id="installDialogClose" class="icon-btn" type="button" aria-label="Fermer" data-i18n-aria-label="common.close">×</button>
+    </div>
+    <div class="install-dialog-body">
+      <img src="/icon-192.png" alt="" width="72" height="72">
+      <p data-i18n="install.dialogText">Notave s’ouvrira en plein écran, avec son icône sur votre écran d’accueil. Vos notes restent sur le serveur.</p>
+      <ol id="installIosSteps" class="hidden">
+        <li data-i18n="install.iosStep1">Touchez le bouton Partager de Safari.</li>
+        <li data-i18n="install.iosStep2">Choisissez « Sur l’écran d’accueil ».</li>
+        <li data-i18n="install.iosStep3">Touchez « Ajouter » : l’icône Notave apparaît sur votre écran d’accueil.</li>
+      </ol>
+      <p id="installAndroidText" class="hidden" data-i18n="install.androidText">Touchez « Installer » : votre navigateur ajoutera Notave à votre écran d’accueil.</p>
+      <p id="installUnavailableText" class="hidden muted" data-i18n="install.notAvailable">L’installation n’est pas proposée par ce navigateur. Sur iPhone, utilisez Safari ; sur Android, Chrome.</p>
+      <p id="installDoneText" class="ok hidden" data-i18n="install.installed">Notave est installée sur cet appareil.</p>
+    </div>
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <button id="installDialogLater" class="btn ghost" type="button" data-i18n="install.later">Plus tard</button>
+      <button id="installDialogBtn" class="btn primary hidden" type="button" data-i18n="install.install">Installer</button>
+    </div>
+  </dialog>
 
   <dialog id="imageDialog" aria-labelledby="imageDialogTitle">
     <div class="dialog-head">

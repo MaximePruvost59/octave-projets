@@ -208,6 +208,12 @@ function renderUsers() {
       you.textContent = t('admin.you');
       nameRow.append(you);
     }
+    if (user.twoFactorEnabled) {
+      const twofa = document.createElement('span');
+      twofa.className = 'pill';
+      twofa.textContent = t('admin.twofaOn');
+      nameRow.append(twofa);
+    }
     if (user.disabled) {
       const off = document.createElement('span');
       off.className = 'pill disabled';
@@ -278,6 +284,12 @@ function renderUsers() {
         await api(`/api/admin/users/${user.id}/reset-email`, { method: 'POST', body: '{}' });
         showToast(t('admin.resetEmailSent', { username: user.username }));
       })),
+      actionButton(t('admin.twofaReset'), 'outlined', () => act(async () => {
+        if (isSelf) return;
+        if (!confirm(t('admin.twofaResetConfirm', { username: user.username }))) return;
+        await api(`/api/admin/users/${user.id}/reset-2fa`, { method: 'POST', body: '{}' });
+        showToast(t('admin.twofaResetDone'));
+      })),
       iconAction(t('admin.delete'), TRASH_SVG, () => act(async () => {
         if (isSelf) return;
         if (!confirm(t('admin.confirmDelete', { username: user.username }))) return;
@@ -289,6 +301,7 @@ function renderUsers() {
     if (isSelf) {
       actions.children[0].disabled = true;
       actions.children[1].disabled = true;
+      actions.children[6].disabled = true;
       actions.children[5].disabled = true;
     }
     row.append(actions);

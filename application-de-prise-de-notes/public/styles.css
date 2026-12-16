@@ -525,3 +525,26 @@ dialog::backdrop { background: var(--scrim); }
   .img-item { flex-wrap: wrap; }
   .img-item .thumb { width: 84px; height: 63px; }
 }
+
+/* PWA : bandeau et dialogue d’installation */
+.install-banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 14px 16px; margin-bottom: 16px; border-radius: 16px;
+  background: var(--secondary-container); color: var(--on-secondary-container); }
+.install-banner img { border-radius: 12px; }
+.install-banner-text { flex: 1; min-width: 180px; }
+.install-banner-text p { margin: 2px 0 0; }
+.install-dialog-body { display: flex; flex-direction: column; align-items: center;
+  gap: 12px; text-align: center; padding: 8px 4px; }
+.install-dialog-body img { border-radius: 18px; }
+.install-dialog-body ol { text-align: left; margin: 0; padding-left: 22px; line-height: 1.6; }
+
+/* Double authentification */
+.twofa-qr { width: 220px; height: 220px; margin: 12px auto; background: #fff;
+  border-radius: 16px; padding: 10px; box-sizing: border-box; }
+.twofa-qr svg { width: 100%; height: 100%; display: block; }
+.backup-codes { list-style: none; padding: 14px 18px; margin: 12px 0;
+  background: var(--surface-container-high); border-radius: 16px;
+  font-family: ui-monospace, monospace; font-size: 1rem; line-height: 1.9;
+  columns: 2; }
+.checkbox-row { display: flex; align-items: center; gap: 10px; }
+.checkbox-row input { width: auto; }
