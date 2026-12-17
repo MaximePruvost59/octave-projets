@@ -2437,6 +2437,8 @@ test('2FA : activation, connexion en deux temps, secours, confiance, désactivat
   assert.equal(login3.data.user.username, name);
   const devices = await request('/api/auth/2fa/trusted-devices', { cookie: login2.cookie });
   assert.equal(devices.data.devices.length, 1);
+  // Résumé du bloc 2FA : aucun code de secours consommé pour l’instant.
+  assert.equal(devices.data.backupCodesRemaining, 8);
   assert.equal((await request(`/api/auth/2fa/trusted-devices/${devices.data.devices[0].id}`, {
     method: 'DELETE', cookie: login2.cookie,
   })).status, 200);
@@ -2458,6 +2460,10 @@ test('2FA : activation, connexion en deux temps, secours, confiance, désactivat
     method: 'POST', body: { pendingToken: login6.data.pendingToken, code: backupCodes[1] },
   });
   assert.equal(login7.status, 200);
+
+  // Deux codes de secours consommés : le résumé suit.
+  const devicesAfterUse = await request('/api/auth/2fa/trusted-devices', { cookie: login7.cookie });
+  assert.equal(devicesAfterUse.data.backupCodesRemaining, 6);
 
   // Régénération des codes de secours : les anciens meurent.
   const regen = await request('/api/auth/2fa/backup-codes', {

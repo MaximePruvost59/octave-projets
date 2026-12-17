@@ -410,15 +410,19 @@ paths:
     get:
       tags: [Compte]
       summary: Appareils de confiance du compte
+      description: Liste des appareils dispensés du code, plus le nombre de codes de secours encore utilisables (résumé du bloc 2FA des Paramètres).
       operationId: listTrustedDevices
       responses:
         '200':
-          description: Liste des appareils dispensés du code (30 jours).
+          description: Liste des appareils dispensés du code (30 jours) et codes de secours restants.
           content:
             application/json:
               schema:
                 type: object
                 properties:
+                  backupCodesRemaining:
+                    type: integer
+                    description: Codes de secours non encore utilisés.
                   devices:
                     type: array
                     items:

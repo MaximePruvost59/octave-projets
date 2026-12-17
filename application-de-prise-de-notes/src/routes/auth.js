@@ -654,7 +654,14 @@ export async function handleAuth(req, res, pathname) {
       `SELECT id, token_hash, user_agent, created_at, expires_at FROM trusted_devices
        WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC`, [user.id],
     );
+    // Résumé du bloc 2FA des Paramètres : nombre de codes de
+    // secours encore utilisables (jamais les codes eux-mêmes).
+    const { rows: backupRows } = await query(
+      'SELECT count(*)::int AS remaining FROM totp_backup_codes WHERE user_id = $1 AND used_at IS NULL',
+      [user.id],
+    );
     return sendJson(res, 200, {
+      backupCodesRemaining: backupRows[0].remaining,
       devices: rows.map((r) => ({
         id: Number(r.id),
         current: presented ? tokenHash(presented) === r.token_hash : false,

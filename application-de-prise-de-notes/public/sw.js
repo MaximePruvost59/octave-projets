@@ -11,7 +11,7 @@
  * cache uniquement si le réseau échoue. Invalidation par version :
  * changer CACHE_VERSION purge l’ancien cache à l’activation.
  */
-const CACHE_VERSION = 'notave-shell-v1';
+const CACHE_VERSION = 'notave-shell-v2';
 const SHELL = [
   '/',
   '/index.html',

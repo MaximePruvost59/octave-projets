@@ -151,8 +151,9 @@ h2, h3 { margin-top: 0; }
   display: flex; background: var(--surface-container); box-shadow: var(--shadow); }
 .nav-bar .rail-nav { flex: 1; justify-content: center; border-radius: 0; }
 /* FAB « Nouvelle note » : dans le rail sur bureau, flottant en bas
-   à droite sur mobile — global, sur tous les écrans de l’appli
-   connectée, comme dans la maquette. */
+   à droite sur mobile, limité aux listes de notes (Notes et
+   Partagées) : il recouvrait le contenu des Paramètres et de
+   l’éditeur. Le rail bureau reste toujours visible. */
 .fab { display: none; align-items: center; gap: 8px;
   border: 0; border-radius: 16px; padding: 16px 20px; cursor: pointer; font: inherit; font-weight: 700;
   background: var(--primary-container); color: var(--on-primary-container); box-shadow: var(--shadow-lg);
@@ -162,6 +163,7 @@ h2, h3 { margin-top: 0; }
    ne jamais recouvrir le contenu en cours de lecture. */
 .fab-floating.fab-hidden { transform: translateY(140%); opacity: 0; pointer-events: none; }
 .app-shell.authed .fab-floating { display: inline-flex; position: fixed; right: 20px; bottom: 100px; z-index: 41; }
+.app-shell.authed .fab-floating.fab-off { display: none; }
 @media (min-width: 761px) {
   .app-shell.authed .fab-floating { display: none; }
   .app-shell.authed .rail-fab { display: inline-flex; position: static; box-shadow: none; padding: 0; width: 56px; height: 56px; justify-content: center; margin-bottom: 12px; }
@@ -342,9 +344,33 @@ dialog::backdrop { background: var(--scrim); }
 .segmented { display: inline-flex; border: 1px solid var(--outline); border-radius: 999px; overflow: hidden; }
 .segmented button { border: 0; padding: 9px 18px; background: none; color: var(--on-surface); cursor: pointer; font: inherit; font-weight: 650; }
 .segmented button[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
-.twofa-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700;
+/* Sécurité : accordéons (mot de passe, code de récupération)
+   repliés par défaut, un seul ouvert à la fois. */
+.accordion { border: 1px solid var(--outline-variant); border-radius: 16px; margin-top: 14px;
+  background: var(--surface-container-high); overflow: hidden; }
+.accordion-head { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 16px 18px; border: 0; background: none; color: var(--on-surface);
+  font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
+.accordion-head:hover { background: var(--surface-container-highest, var(--surface-container-high)); }
+.accordion-chevron { flex: none; transition: transform .2s ease; }
+.accordion-head[aria-expanded="true"] .accordion-chevron { transform: rotate(180deg); }
+.accordion-panel { padding: 0 18px 18px; }
+.accordion-panel form { margin-top: 0; }
+/* Bloc dédié 2FA (maquette) : bouclier, badge, résumé, actions. */
+.twofa-block { border: 1px solid var(--outline-variant); border-radius: 16px; margin-top: 14px;
+  padding: 18px; background: var(--surface-container-high); }
+.twofa-head { display: flex; align-items: center; gap: 14px; }
+.twofa-icon { display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 48px; height: 48px; border-radius: 50%;
+  background: var(--primary-container); color: var(--on-primary-container); }
+.twofa-title { flex: 1; min-width: 0; }
+.twofa-title strong { font-size: 1rem; }
+.twofa-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.twofa-block h4 { margin: 18px 0 4px; }
+.badge { display: inline-block; flex: none; padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700;
   background: var(--tertiary-container); color: var(--on-tertiary-container); }
+.badge.is-off { background: var(--surface-container-highest, var(--surface-container));
+  color: var(--on-surface-variant); }
 .session-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 12px 0; border-bottom: 1px solid var(--outline-variant); }
 .session-row:last-child { border-bottom: 0; }
@@ -515,10 +541,21 @@ dialog::backdrop { background: var(--scrim); }
 .lightbox-btn { color: #fff; text-decoration: none; display: inline-flex;
   align-items: center; justify-content: center; }
 .lightbox-btn:hover { background: rgba(255, 255, 255, .16); }
-.lightbox figure { flex: 1; min-height: 0; margin: 12px 0 0; display: flex;
+.lightbox-counter { color: rgba(255, 255, 255, .85); font-size: .9rem; font-weight: 600;
+  font-variant-numeric: tabular-nums; flex: none; }
+.lightbox-stage { flex: 1; min-height: 0; display: flex; align-items: center; gap: 4px; }
+.lightbox figure { flex: 1; min-width: 0; min-height: 0; margin: 12px 0 0; display: flex;
   flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
 .lightbox figure img { max-width: 100%; max-height: calc(100dvh - 170px);
-  border-radius: 16px; object-fit: contain; }
+  border-radius: 16px; object-fit: contain; touch-action: pan-y; user-select: none;
+  -webkit-user-select: none; will-change: transform; }
+.lightbox-nav { flex: none; width: 48px; height: 48px; border-radius: 50%;
+  background: rgba(255, 255, 255, .08); }
+.lightbox-nav:disabled { opacity: .3; cursor: default; }
+.lightbox-nav:disabled:hover { background: rgba(255, 255, 255, .08); }
+@media (max-width: 640px) {
+  .lightbox-nav { width: 40px; height: 40px; }
+}
 .lightbox figcaption { color: rgba(255, 255, 255, .85); font-size: .9rem;
   text-align: center; line-height: 1.5; max-width: 640px; }
 @media (max-width: 640px) {

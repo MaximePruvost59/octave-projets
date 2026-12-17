@@ -193,73 +193,83 @@
             <div class="settings-card" id="settings-security">
               <h3 data-i18n="settings.security">Sécurité</h3>
               <p id="mustChangePasswordNotice" class="hint hidden" data-i18n="settings.mustChangePassword">Votre mot de passe actuel est temporaire : choisissez un nouveau mot de passe ci-dessous.</p>
-              <form id="changePasswordForm">
-                <h3 data-i18n="account.changePassword">Changer le mot de passe</h3>
-                <label><span data-i18n="account.currentPassword">Mot de passe actuel</span><input id="currentPassword" type="password" autocomplete="current-password" required></label>
-                <label><span data-i18n="account.newPassword">Nouveau mot de passe</span><input id="newPassword" type="password" autocomplete="new-password" required minlength="8"></label>
-                <button class="btn primary" type="submit" data-i18n="account.changePasswordSubmit">Changer le mot de passe</button>
-              </form>
-              <form id="regenRecoveryForm">
-                <h3 data-i18n="account.recovery">Code de récupération</h3>
-                <p class="muted" data-i18n="account.recoveryIntro">Génère un nouveau code et invalide l’ancien. Il sera affiché une seule fois.</p>
-                <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="regenPassword" type="password" autocomplete="current-password" required></label>
-                <p id="newRecoveryCode" class="recovery-code hidden"></p>
-                <div class="export-actions">
-                  <button id="copyNewRecoveryBtn" class="btn hidden" type="button" data-i18n="recovery.copy">Copier le code</button>
-                  <button id="hideNewRecoveryBtn" class="btn ghost hidden" type="button" data-i18n="account.recoveryHide">Masquer</button>
+              <div class="accordion" id="passwordAccordion">
+                <button class="accordion-head" type="button" aria-expanded="false" aria-controls="passwordPanel">
+                  <span data-i18n="account.changePassword">Changer le mot de passe</span>
+                  <svg class="accordion-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="accordion-panel hidden" id="passwordPanel">
+                  <form id="changePasswordForm">
+                    <label><span data-i18n="account.currentPassword">Mot de passe actuel</span><input id="currentPassword" type="password" autocomplete="current-password" required></label>
+                    <label><span data-i18n="account.newPassword">Nouveau mot de passe</span><input id="newPassword" type="password" autocomplete="new-password" required minlength="8"></label>
+                    <button class="btn primary" type="submit" data-i18n="account.changePasswordSubmit">Changer le mot de passe</button>
+                  </form>
                 </div>
-                <button class="btn" type="submit" data-i18n="account.recoverySubmit">Régénérer le code</button>
-              </form>
-              <div class="twofa-row">
-                <strong data-i18n="settings.twofa">Vérification en deux étapes</strong>
-                <span id="twofaBadge" class="badge">—</span>
               </div>
-              <p class="muted" data-i18n="settings.twofaIntro">Un code à 6 chiffres de votre application d’authentification sera demandé à la connexion, en plus du mot de passe.</p>
-              <p id="twofaUnavailable" class="hint hidden" data-i18n="settings.twofaUnavailable">La double authentification n’est pas configurée sur ce serveur.</p>
-              <div id="twofaOffBox">
-                <button id="twofaEnableBtn" class="btn primary" type="button" data-i18n="settings.twofaEnable">Activer</button>
-                <form id="twofaSetupForm" class="hidden">
-                  <p class="muted" data-i18n="settings.twofaStepPassword">Étape 1 sur 3 — confirmez votre mot de passe</p>
-                  <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="twofaSetupPassword" type="password" autocomplete="current-password" required></label>
-                  <button class="btn primary" type="submit" data-i18n="settings.twofaContinue">Continuer</button>
-                </form>
-                <form id="twofaConfirmForm" class="hidden">
-                  <p class="muted" data-i18n="settings.twofaStepScan">Étape 2 sur 3 — scannez ce code avec votre application d’authentification, ou saisissez la clé manuellement</p>
-                  <div id="twofaQr" class="twofa-qr" aria-hidden="true"></div>
-                  <p class="muted"><span data-i18n="settings.twofaManualKey">Clé manuelle</span> : <code id="twofaManualKey"></code></p>
-                  <p class="muted" data-i18n="settings.twofaStepConfirm">Étape 3 sur 3 — saisissez le code à 6 chiffres affiché par l’application</p>
-                  <label><span data-i18n="settings.twofaCode">Code à 6 chiffres</span><input id="twofaConfirmCode" autocomplete="one-time-code" inputmode="numeric" required></label>
-                  <button class="btn primary" type="submit" data-i18n="settings.twofaConfirmEnable">Activer la vérification</button>
-                </form>
+              <div class="accordion" id="recoveryAccordion">
+                <button class="accordion-head" type="button" aria-expanded="false" aria-controls="recoveryPanel">
+                  <span data-i18n="account.recovery">Code de récupération</span>
+                  <svg class="accordion-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="accordion-panel hidden" id="recoveryPanel">
+                  <form id="regenRecoveryForm">
+                    <p class="muted" data-i18n="account.recoveryIntro">Génère un nouveau code et invalide l’ancien. Il sera affiché une seule fois.</p>
+                    <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="regenPassword" type="password" autocomplete="current-password" required></label>
+                    <p id="newRecoveryCode" class="recovery-code hidden"></p>
+                    <div class="export-actions">
+                      <button id="copyNewRecoveryBtn" class="btn hidden" type="button" data-i18n="recovery.copy">Copier le code</button>
+                      <button id="hideNewRecoveryBtn" class="btn ghost hidden" type="button" data-i18n="account.recoveryHide">Masquer</button>
+                    </div>
+                    <button class="btn" type="submit" data-i18n="account.recoverySubmit">Régénérer le code</button>
+                  </form>
+                </div>
               </div>
-              <div id="twofaOnBox" class="hidden">
-                <form id="twofaRegenForm">
-                  <h4 data-i18n="settings.twofaRegen">Régénérer les codes de secours</h4>
-                  <p class="muted" data-i18n="settings.twofaRegenIntro">Invalide les anciens codes. Mot de passe et code actuel requis.</p>
-                  <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="twofaRegenPassword" type="password" autocomplete="current-password" required></label>
-                  <label><span data-i18n="settings.twofaCode">Code à 6 chiffres</span><input id="twofaRegenCode" autocomplete="one-time-code" inputmode="numeric" required></label>
-                  <button class="btn" type="submit" data-i18n="settings.twofaRegen">Régénérer les codes de secours</button>
-                </form>
-                <h4 data-i18n="settings.twofaTrusted">Appareils de confiance</h4>
-                <p class="muted" data-i18n="settings.twofaTrustedIntro">Sur ces appareils, le code n’est pas demandé pendant 30 jours.</p>
-                <div id="trustedDeviceList"></div>
-                <p id="trustedDevicesEmpty" class="empty hidden" data-i18n="settings.twofaTrustedEmpty">Aucun appareil de confiance.</p>
-                <form id="twofaDisableForm">
-                  <h4 data-i18n="settings.twofaDisable">Désactiver</h4>
-                  <p class="muted" data-i18n="settings.twofaDisableIntro">Mot de passe et code actuel requis. Les codes de secours et appareils de confiance seront effacés.</p>
-                  <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="twofaDisablePassword" type="password" autocomplete="current-password" required></label>
-                  <label><span data-i18n="settings.twofaCode">Code à 6 chiffres</span><input id="twofaDisableCode" autocomplete="one-time-code" inputmode="numeric" required></label>
-                  <button class="btn danger" type="submit" data-i18n="settings.twofaDisable">Désactiver</button>
-                </form>
-              </div>
-              <div id="twofaBackupBox" class="hidden">
-                <h4 data-i18n="settings.twofaBackupTitle">Vos codes de secours</h4>
-                <p class="muted" data-i18n="settings.twofaBackupIntro">Notez ces 8 codes en lieu sûr : ils ne seront plus jamais affichés. Chacun ne peut servir qu’une seule fois, si vous perdez votre téléphone.</p>
-                <ul id="twofaBackupList" class="backup-codes"></ul>
-                <div class="export-actions">
-                  <button id="twofaBackupCopy" class="btn" type="button" data-i18n="settings.twofaBackupCopy">Copier les codes</button>
-                  <button id="twofaBackupDownload" class="btn" type="button" data-i18n="settings.twofaBackupDownload">Télécharger (.txt)</button>
-                  <button id="twofaBackupDone" class="btn primary" type="button" data-i18n="settings.twofaBackupDone">Je les ai notés</button>
+              <div class="twofa-block">
+                <div class="twofa-head">
+                  <span class="twofa-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/><path d="m9 12 2 2 4-4"/></svg></span>
+                  <div class="twofa-title">
+                    <strong data-i18n="settings.twofa">Vérification en deux étapes</strong>
+                    <p id="twofaSummary" class="muted hidden"></p>
+                  </div>
+                  <span id="twofaBadge" class="badge">—</span>
+                </div>
+                <p class="muted" data-i18n="settings.twofaIntro">Un code à 6 chiffres de votre application d’authentification sera demandé à la connexion, en plus du mot de passe.</p>
+                <p id="twofaUnavailable" class="hint hidden" data-i18n="settings.twofaUnavailable">La double authentification n’est pas configurée sur ce serveur.</p>
+                <div id="twofaOffBox">
+                  <button id="twofaEnableBtn" class="btn primary" type="button" data-i18n="settings.twofaEnable">Activer</button>
+                  <form id="twofaSetupForm" class="hidden">
+                    <p class="muted" data-i18n="settings.twofaStepPassword">Étape 1 sur 3 — confirmez votre mot de passe</p>
+                    <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="twofaSetupPassword" type="password" autocomplete="current-password" required></label>
+                    <button class="btn primary" type="submit" data-i18n="settings.twofaContinue">Continuer</button>
+                  </form>
+                  <form id="twofaConfirmForm" class="hidden">
+                    <p class="muted" data-i18n="settings.twofaStepScan">Étape 2 sur 3 — scannez ce code avec votre application d’authentification, ou saisissez la clé manuellement</p>
+                    <div id="twofaQr" class="twofa-qr" aria-hidden="true"></div>
+                    <p class="muted"><span data-i18n="settings.twofaManualKey">Clé manuelle</span> : <code id="twofaManualKey"></code></p>
+                    <p class="muted" data-i18n="settings.twofaStepConfirm">Étape 3 sur 3 — saisissez le code à 6 chiffres affiché par l’application</p>
+                    <label><span data-i18n="settings.twofaCode">Code à 6 chiffres</span><input id="twofaConfirmCode" autocomplete="one-time-code" inputmode="numeric" required></label>
+                    <button class="btn primary" type="submit" data-i18n="settings.twofaConfirmEnable">Activer la vérification</button>
+                  </form>
+                </div>
+                <div id="twofaOnBox" class="hidden">
+                  <div class="twofa-actions">
+                    <button id="twofaRegenBtn" class="btn" type="button" data-i18n="settings.twofaRegen">Régénérer les codes de secours</button>
+                    <button id="twofaDisableBtn" class="btn danger" type="button" data-i18n="settings.twofaDisable">Désactiver</button>
+                  </div>
+                  <h4 data-i18n="settings.twofaTrusted">Appareils de confiance</h4>
+                  <p class="muted" data-i18n="settings.twofaTrustedIntro">Sur ces appareils, le code n’est pas demandé pendant 30 jours.</p>
+                  <div id="trustedDeviceList"></div>
+                  <p id="trustedDevicesEmpty" class="empty hidden" data-i18n="settings.twofaTrustedEmpty">Aucun appareil de confiance.</p>
+                </div>
+                <div id="twofaBackupBox" class="hidden">
+                  <h4 data-i18n="settings.twofaBackupTitle">Vos codes de secours</h4>
+                  <p class="muted" data-i18n="settings.twofaBackupIntro">Notez ces 8 codes en lieu sûr : ils ne seront plus jamais affichés. Chacun ne peut servir qu’une seule fois, si vous perdez votre téléphone.</p>
+                  <ul id="twofaBackupList" class="backup-codes"></ul>
+                  <div class="export-actions">
+                    <button id="twofaBackupCopy" class="btn" type="button" data-i18n="settings.twofaBackupCopy">Copier les codes</button>
+                    <button id="twofaBackupDownload" class="btn" type="button" data-i18n="settings.twofaBackupDownload">Télécharger (.txt)</button>
+                    <button id="twofaBackupDone" class="btn primary" type="button" data-i18n="settings.twofaBackupDone">Je les ai notés</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -479,17 +489,58 @@
     </div>
   </dialog>
 
+  <dialog id="twofaRegenDialog" aria-labelledby="twofaRegenDialogTitle">
+    <div class="dialog-head">
+      <h2 id="twofaRegenDialogTitle" data-i18n="settings.twofaRegen">Régénérer les codes de secours</h2>
+      <button id="twofaRegenDialogClose" class="icon-btn" type="button" aria-label="Fermer" data-i18n-aria-label="common.close">×</button>
+    </div>
+    <form id="twofaRegenForm">
+      <p class="muted" data-i18n="settings.twofaRegenIntro">Invalide les anciens codes. Mot de passe et code actuel requis.</p>
+      <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="twofaRegenPassword" type="password" autocomplete="current-password" required></label>
+      <label><span data-i18n="settings.twofaCodeOrBackup">Code à 6 chiffres ou code de secours</span><input id="twofaRegenCode" autocomplete="one-time-code" required></label>
+      <p id="twofaRegenError" class="error" role="alert"></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button id="twofaRegenCancel" class="btn ghost" type="button" data-i18n="common.cancel">Annuler</button>
+        <button class="btn primary" type="submit" data-i18n="settings.twofaRegen">Régénérer les codes de secours</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="twofaDisableDialog" aria-labelledby="twofaDisableDialogTitle">
+    <div class="dialog-head">
+      <h2 id="twofaDisableDialogTitle" data-i18n="settings.twofaDisableTitle">Désactiver la vérification en deux étapes</h2>
+      <button id="twofaDisableDialogClose" class="icon-btn" type="button" aria-label="Fermer" data-i18n-aria-label="common.close">×</button>
+    </div>
+    <form id="twofaDisableForm">
+      <p class="muted" data-i18n="settings.twofaDisableIntro">Mot de passe et code actuel requis. Les codes de secours et appareils de confiance seront effacés.</p>
+      <label><span data-i18n="account.recoveryPassword">Mot de passe</span><input id="twofaDisablePassword" type="password" autocomplete="current-password" required></label>
+      <label><span data-i18n="settings.twofaCodeOrBackup">Code à 6 chiffres ou code de secours</span><input id="twofaDisableCode" autocomplete="one-time-code" required></label>
+      <p id="twofaDisableError" class="error" role="alert"></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button id="twofaDisableCancel" class="btn ghost" type="button" data-i18n="common.cancel">Annuler</button>
+        <button class="btn danger" type="submit" data-i18n="settings.twofaDisable">Désactiver</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Voir l’image en plein écran" data-i18n-aria-label="editor.imageView">
     <div class="lightbox-bar">
       <span id="lightboxName" class="lightbox-name"></span>
       <span class="spacer"></span>
+      <span id="lightboxCounter" class="lightbox-counter hidden" aria-live="polite"></span>
       <a id="lightboxDownload" class="icon-btn lightbox-btn" href="#" download aria-label="Télécharger l’image" data-i18n-aria-label="editor.imageDownload" title="Télécharger l’image" data-i18n-title="editor.imageDownload"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></a>
       <button id="lightboxClose" class="icon-btn lightbox-btn" type="button" aria-label="Fermer la visionneuse" data-i18n-aria-label="editor.imageClose">×</button>
     </div>
-    <figure>
-      <img id="lightboxImg" alt="">
-      <figcaption id="lightboxCaption"></figcaption>
-    </figure>
+    <div class="lightbox-stage" id="lightboxStage">
+      <button id="lightboxPrev" class="icon-btn lightbox-btn lightbox-nav hidden" type="button" aria-label="Image précédente" data-i18n-aria-label="editor.imagePrev" title="Image précédente" data-i18n-title="editor.imagePrev"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+      <figure>
+        <img id="lightboxImg" alt="" draggable="false">
+        <figcaption id="lightboxCaption"></figcaption>
+      </figure>
+      <button id="lightboxNext" class="icon-btn lightbox-btn lightbox-nav hidden" type="button" aria-label="Image suivante" data-i18n-aria-label="editor.imageNext" title="Image suivante" data-i18n-title="editor.imageNext"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    </div>
   </div>
 
   <script src="/app.js" type="module"></script>

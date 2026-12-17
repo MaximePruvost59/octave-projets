@@ -3,7 +3,7 @@
  * Sans build ni framework : état global minimal, appels fetch vers
  * l’API, rendu par innerHTML échappé. Sections : authentification,
  * vues Notes / Partagées / Corbeille / Paramètres (rail bureau,
- * barre basse mobile, FAB « Nouvelle note » sur la liste),
+ * barre basse mobile, FAB « Nouvelle note » sur les listes),
  * éditeur avec sauvegarde automatique, étiquettes, partage,
  * compte/sécurité/sessions.
  * Le helper api() est dupliqué dans admin.js à dessein : deux pages
@@ -275,12 +275,17 @@ function renderColorSwatches() {
 }
 
 // Navigation : vues Notes / Partagées / Corbeille / Paramètres /
-// Éditeur (page dédiée, comme dans le prototype). Le FAB « Nouvelle
-// note » est global : présent sur tous les écrans de l’appli, comme
-// dans la maquette (il n’est masqué que quand on n’est pas connecté).
+// Éditeur (page dédiée, comme dans le prototype). Le FAB flottant
+// « Nouvelle note » (mobile) est limité aux listes de notes : il
+// recouvrait le contenu des Paramètres et de l’éditeur. Le FAB du
+// rail bureau, lui, ne recouvre rien et reste toujours visible.
 let editorReturnView = 'notes';
+function updateFabVisibility() {
+  $('fab').classList.toggle('fab-off', !['notes', 'shared'].includes(currentView));
+}
 function showView(name) {
   currentView = name;
+  updateFabVisibility();
   for (const view of ['notes', 'shared', 'trash', 'settings', 'editor']) {
     $(`view-${view}`).classList.toggle('hidden', view !== name);
   }
@@ -360,6 +365,9 @@ function showApp(user) {
   // Mot de passe temporaire (posé par un admin) : invitation à
   // le changer, sans bloquer l’application.
   $('mustChangePasswordNotice').classList.toggle('hidden', !user.mustChangePassword);
+  // Mot de passe temporaire : l’accordéon s’ouvre d’emblée, sinon
+  // l’invitation pointerait vers un formulaire replié.
+  if (user.mustChangePassword) setAccordion('passwordAccordion', true);
   $('profileUsername').textContent = user.username;
   $('profileEmail').textContent = user.email || '';
   const initial = user.username.charAt(0).toUpperCase();
@@ -1082,30 +1090,150 @@ function renderImageStrip() {
   }));
 }
 
-// Visionneuse plein écran.
-function openLightbox(image) {
+// Visionneuse plein écran, navigable entre toutes les images de
+// la note ouverte. Ordre : celui des références dans le texte
+// (première occurrence de chaque image), puis les images non
+// insérées dans le texte, dans l’ordre du bandeau. Flèches,
+// swipe horizontal, touches fléchées et Début/Fin, compteur.
+// Pas de bouclage aux extrémités ; une seule image : ni flèches
+// ni compteur.
+let lightboxImages = [];
+let lightboxIndex = 0;
+let lightboxReturnFocus = null;
+
+function orderedNoteImages() {
+  const byId = new Map(editingImages.map((image) => [image.id, image]));
+  const ordered = [];
+  const seen = new Set();
+  for (const ref of parseImageRefs($('noteBody').value)) {
+    if (byId.has(ref.id) && !seen.has(ref.id)) {
+      seen.add(ref.id);
+      ordered.push(byId.get(ref.id));
+    }
+  }
+  for (const image of editingImages) {
+    if (!seen.has(image.id)) ordered.push(image);
+  }
+  return ordered;
+}
+
+function renderLightbox() {
+  const image = lightboxImages[lightboxIndex];
+  if (!image) return;
   $('lightboxName').textContent = image.filename || '';
   const img = $('lightboxImg');
+  img.style.transform = '';
   img.src = image.url;
   img.alt = image.altText || '';
   $('lightboxCaption').textContent = image.altText || '';
   const download = $('lightboxDownload');
   download.href = image.url;
   download.setAttribute('download', image.filename || '');
+  const multi = lightboxImages.length > 1;
+  $('lightboxCounter').classList.toggle('hidden', !multi);
+  $('lightboxCounter').textContent = multi
+    ? `${lightboxIndex + 1} / ${lightboxImages.length}`
+    : '';
+  $('lightboxPrev').classList.toggle('hidden', !multi);
+  $('lightboxNext').classList.toggle('hidden', !multi);
+  $('lightboxPrev').disabled = lightboxIndex <= 0;
+  $('lightboxNext').disabled = lightboxIndex >= lightboxImages.length - 1;
+  // Préchargement discret des voisines pour un swipe sans blanc.
+  for (const neighbour of [lightboxImages[lightboxIndex - 1], lightboxImages[lightboxIndex + 1]]) {
+    if (neighbour) { const preload = new Image(); preload.src = neighbour.url; }
+  }
+}
+
+function openLightbox(image) {
+  const ordered = orderedNoteImages();
+  const index = image?.id ? ordered.findIndex((i) => i.id === image.id) : -1;
+  // Image hors liste (aperçu d’une image retirée, par exemple) :
+  // visionneuse à une seule image, comme avant.
+  lightboxImages = index >= 0 ? ordered : [image];
+  lightboxIndex = index >= 0 ? index : 0;
+  lightboxReturnFocus = document.activeElement;
+  renderLightbox();
   $('lightbox').classList.remove('hidden');
   $('lightboxClose').focus();
 }
+
 function closeLightbox() {
   $('lightbox').classList.add('hidden');
   $('lightboxImg').removeAttribute('src');
+  $('lightboxImg').style.transform = '';
+  lightboxImages = [];
+  lightboxIndex = 0;
+  if (lightboxReturnFocus?.isConnected) lightboxReturnFocus.focus();
+  lightboxReturnFocus = null;
 }
+
+function stepLightbox(delta) {
+  const next = Math.min(lightboxImages.length - 1, Math.max(0, lightboxIndex + delta));
+  if (next === lightboxIndex) return;
+  lightboxIndex = next;
+  renderLightbox();
+}
+
+$('lightboxPrev').addEventListener('click', () => stepLightbox(-1));
+$('lightboxNext').addEventListener('click', () => stepLightbox(1));
 $('lightboxClose').addEventListener('click', closeLightbox);
 $('lightbox').addEventListener('click', (event) => {
   if (event.target === $('lightbox') || event.target.tagName === 'FIGURE') closeLightbox();
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !$('lightbox').classList.contains('hidden')) closeLightbox();
+  if ($('lightbox').classList.contains('hidden')) return;
+  if (event.key === 'Escape') closeLightbox();
+  else if (event.key === 'ArrowLeft') { event.preventDefault(); stepLightbox(-1); }
+  else if (event.key === 'ArrowRight') { event.preventDefault(); stepLightbox(1); }
+  else if (event.key === 'Home') { event.preventDefault(); lightboxIndex = 0; renderLightbox(); }
+  else if (event.key === 'End') {
+    event.preventDefault();
+    lightboxIndex = lightboxImages.length - 1;
+    renderLightbox();
+  }
 });
+
+// Swipe horizontal : l’image suit le doigt, résistance aux
+// extrémités, seuil de déclenchement, et le clic qui suit un
+// glissement ne ferme pas la visionneuse.
+let swipeState = null;
+let swipeSuppressClick = false;
+const SWIPE_THRESHOLD = 56;
+$('lightboxStage').addEventListener('pointerdown', (event) => {
+  if (lightboxImages.length < 2 || event.target.closest('button')) return;
+  swipeState = { id: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0 };
+});
+$('lightboxStage').addEventListener('pointermove', (event) => {
+  if (!swipeState || event.pointerId !== swipeState.id) return;
+  const dx = event.clientX - swipeState.startX;
+  const dy = event.clientY - swipeState.startY;
+  if (Math.abs(dy) > Math.abs(dx) && Math.abs(swipeState.dx) < 8) return;
+  swipeState.dx = dx;
+  const atStart = lightboxIndex === 0 && dx > 0;
+  const atEnd = lightboxIndex === lightboxImages.length - 1 && dx < 0;
+  const shown = (atStart || atEnd) ? dx / 3 : dx;
+  $('lightboxImg').style.transform = `translateX(${shown}px)`;
+});
+function endSwipe(event) {
+  if (!swipeState || event.pointerId !== swipeState.id) return;
+  const { dx } = swipeState;
+  swipeState = null;
+  $('lightboxImg').style.transform = '';
+  if (Math.abs(dx) >= SWIPE_THRESHOLD) {
+    swipeSuppressClick = true;
+    stepLightbox(dx < 0 ? 1 : -1);
+  } else if (Math.abs(dx) > 8) {
+    swipeSuppressClick = true;
+  }
+}
+$('lightboxStage').addEventListener('pointerup', endSwipe);
+$('lightboxStage').addEventListener('pointercancel', endSwipe);
+$('lightbox').addEventListener('click', (event) => {
+  if (!swipeSuppressClick) return;
+  swipeSuppressClick = false;
+  event.stopPropagation();
+  event.preventDefault();
+}, true);
 
 // Aperçu : clic sur une image = plein écran ; image retirée =
 // encadré explicite plutôt qu’une icône cassée.
@@ -1373,6 +1501,7 @@ function openEditor(note = null) {
   // Page dédiée (maquette) : on masque les autres vues, on affiche
   // l’éditeur et on remonte en haut.
   currentView = 'editor';
+  updateFabVisibility();
   for (const view of ['notes', 'shared', 'trash', 'settings']) {
     $(`view-${view}`).classList.add('hidden');
   }
@@ -1511,6 +1640,24 @@ $('authForm').addEventListener('submit', async (event) => {
 });
 
 // Paramètres : mot de passe, e-mail, code de récupération, suppression.
+// Accordéons de la section Sécurité : mot de passe et code de
+// récupération repliés par défaut, un seul ouvert à la fois, le
+// formulaire n’apparaît qu’au tap (maquette validée le 2026-12-17).
+function setAccordion(id, open) {
+  for (const acc of document.querySelectorAll('#settings-security .accordion')) {
+    const shouldOpen = open && acc.id === id;
+    acc.querySelector('.accordion-head').setAttribute('aria-expanded', String(shouldOpen));
+    acc.querySelector('.accordion-panel').classList.toggle('hidden', !shouldOpen);
+  }
+}
+for (const acc of document.querySelectorAll('#settings-security .accordion')) {
+  acc.querySelector('.accordion-head').addEventListener('click', () => {
+    const isOpen = acc.querySelector('.accordion-head').getAttribute('aria-expanded') === 'true';
+    setAccordion(acc.id, !isOpen);
+    if (!isOpen) acc.querySelector('.accordion-panel input')?.focus();
+  });
+}
+
 $('changePasswordForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   $('settingsError').textContent = ''; $('settingsOk').textContent = '';
@@ -2032,12 +2179,42 @@ $('installDialogLater').addEventListener('click', () => { dismissInstall(); $('i
 $('installDialogClose').addEventListener('click', () => $('installDialog').close());
 
 // --- Double authentification (Paramètres → Sécurité) ---
+// Bloc dédié (maquette) : badge d’état, résumé chiffré (codes de
+// secours restants et appareils de confiance, données réelles de
+// l’API), actions regroupées, formulaires sensibles en dialogues.
+let twoFactorSummary = null; // { backupCodesRemaining, trustedDevices }
+function renderTwoFactorSummary() {
+  const enabled = Boolean(currentUser?.twoFactorEnabled);
+  const el = $('twofaSummary');
+  if (!enabled || !twoFactorSummary) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  const backup = twoFactorSummary.backupCodesRemaining;
+  const devices = twoFactorSummary.trustedDevices;
+  const backupText = backup === 0
+    ? t('settings.twofaSummaryBackupNone')
+    : backup === 1
+      ? t('settings.twofaSummaryBackupOne')
+      : t('settings.twofaSummaryBackupOther', { count: backup });
+  const devicesText = devices === 0
+    ? t('settings.twofaSummaryDevicesNone')
+    : devices === 1
+      ? t('settings.twofaSummaryDevicesOne')
+      : t('settings.twofaSummaryDevicesOther', { count: devices });
+  el.textContent = `${backupText} · ${devicesText}`;
+  el.classList.remove('hidden');
+}
 function renderTwoFactor() {
   const enabled = Boolean(currentUser?.twoFactorEnabled);
   $('twofaBadge').textContent = t(enabled ? 'settings.twofaOn' : 'settings.twofaOff');
+  $('twofaBadge').classList.toggle('is-off', !enabled);
   $('twofaUnavailable').classList.toggle('hidden', twoFactorAvailable || enabled);
   $('twofaOffBox').classList.toggle('hidden', enabled || !twoFactorAvailable);
   $('twofaOnBox').classList.toggle('hidden', !enabled);
+  if (!enabled) twoFactorSummary = null;
+  renderTwoFactorSummary();
   if (enabled) loadTrustedDevices().catch(() => {});
 }
 function showBackupCodes(codes) {
@@ -2090,9 +2267,31 @@ $('twofaConfirmForm').addEventListener('submit', async (event) => {
     $('settingsOk').textContent = t('settings.twofaEnabledDone');
   } catch (error) { $('settingsError').textContent = error.message; }
 });
+function openTwoFactorDialog(dialogId, errorId, firstFieldId) {
+  $(errorId).textContent = '';
+  $(dialogId).showModal();
+  $(firstFieldId).focus();
+}
+$('twofaRegenBtn').addEventListener('click', () => {
+  openTwoFactorDialog('twofaRegenDialog', 'twofaRegenError', 'twofaRegenPassword');
+});
+$('twofaDisableBtn').addEventListener('click', () => {
+  openTwoFactorDialog('twofaDisableDialog', 'twofaDisableError', 'twofaDisablePassword');
+});
+for (const [dialogId, formId, closeIds] of [
+  ['twofaRegenDialog', 'twofaRegenForm', ['twofaRegenDialogClose', 'twofaRegenCancel']],
+  ['twofaDisableDialog', 'twofaDisableForm', ['twofaDisableDialogClose', 'twofaDisableCancel']],
+]) {
+  for (const closeId of closeIds) {
+    $(closeId).addEventListener('click', () => $(dialogId).close());
+  }
+  // Fermeture (bouton, Échap) : on vide les champs sensibles.
+  $(dialogId).addEventListener('close', () => $(formId).reset());
+}
 $('twofaRegenForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   $('settingsError').textContent = ''; $('settingsOk').textContent = '';
+  $('twofaRegenError').textContent = '';
   try {
     const data = await api('/api/auth/2fa/backup-codes', {
       method: 'POST',
@@ -2102,12 +2301,15 @@ $('twofaRegenForm').addEventListener('submit', async (event) => {
       }),
     });
     event.target.reset();
+    $('twofaRegenDialog').close();
     showBackupCodes(data.backupCodes);
-  } catch (error) { $('settingsError').textContent = error.message; }
+    loadTrustedDevices().catch(() => {});
+  } catch (error) { $('twofaRegenError').textContent = error.message; }
 });
 $('twofaDisableForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   $('settingsError').textContent = ''; $('settingsOk').textContent = '';
+  $('twofaDisableError').textContent = '';
   try {
     await api('/api/auth/2fa/disable', {
       method: 'POST',
@@ -2117,12 +2319,13 @@ $('twofaDisableForm').addEventListener('submit', async (event) => {
       }),
     });
     event.target.reset();
+    $('twofaDisableDialog').close();
     if (currentUser) currentUser.twoFactorEnabled = false;
     $('twofaBackupBox').classList.add('hidden');
     shownBackupCodes = [];
     renderTwoFactor();
     $('settingsOk').textContent = t('settings.twofaDisabledDone');
-  } catch (error) { $('settingsError').textContent = error.message; }
+  } catch (error) { $('twofaDisableError').textContent = error.message; }
 });
 $('twofaBackupCopy').addEventListener('click', () => {
   navigator.clipboard?.writeText(shownBackupCodes.join('\n'));
@@ -2141,6 +2344,11 @@ $('twofaBackupDone').addEventListener('click', () => {
 });
 async function loadTrustedDevices() {
   const data = await api('/api/auth/2fa/trusted-devices');
+  twoFactorSummary = {
+    backupCodesRemaining: data.backupCodesRemaining ?? 0,
+    trustedDevices: data.devices.length,
+  };
+  renderTwoFactorSummary();
   const box = $('trustedDeviceList');
   box.replaceChildren();
   $('trustedDevicesEmpty').classList.toggle('hidden', data.devices.length > 0);
