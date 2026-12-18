@@ -374,6 +374,12 @@ dialog::backdrop { background: var(--scrim); }
 .session-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 12px 0; border-bottom: 1px solid var(--outline-variant); }
 .session-row:last-child { border-bottom: 0; }
+.about-list { display: grid; gap: 0; margin: 14px 0 0; }
+.about-list div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+  padding: 10px 0; border-bottom: 1px solid var(--outline-variant); }
+.about-list div:last-child { border-bottom: 0; }
+.about-list dt { color: var(--on-surface-variant); font-weight: 600; }
+.about-list dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .danger-zone { border: 1px solid var(--error); }
 .danger-zone h3 { color: var(--error); }
 .export-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }

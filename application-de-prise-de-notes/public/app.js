@@ -74,6 +74,7 @@ let lastSavedAt = null;
 let currentColor = applyColor(storedColor());
 // Thème Clair/Sombre/Auto, stocké localement.
 let currentTheme = applyTheme(storedTheme());
+let aboutInfo = { version: null, serverOk: null }; // bloc À propos, rempli par /api/health
 // Sessions actives du compte (vue Paramètres).
 let sessions = [];
 // Code de récupération généré : affiché une seule fois, puis oublié.
@@ -160,6 +161,7 @@ async function applyLanguage(lang, { save = true } = {}) {
   renderThemeSeg();
   renderTwoFactor();
   renderInstallState();
+  renderAbout();
   // Re-rendu synchrone des listes à partir des données déjà chargées,
   // avant tout aller-retour réseau : avant, les cartes n’étaient
   // re-rendues qu’après le POST de la langue puis le GET des notes,
@@ -300,7 +302,7 @@ function showView(name) {
   }
   if (name === 'trash') loadTrash().catch(() => {});
   if (name === 'shared') renderSharedView();
-  if (name === 'settings') loadSessions().catch(() => {});
+  if (name === 'settings') { loadSessions().catch(() => {}); loadAbout().catch(() => {}); }
   window.scrollTo({ top: 0 });
 }
 for (const btn of document.querySelectorAll('[data-nav]')) {
@@ -378,6 +380,7 @@ function showApp(user) {
   renderThemeSeg();
   renderTwoFactor();
   renderInstallState();
+  renderAbout();
   const requestedView = location.hash.replace(/^#\/?/, '');
   // #/admin n’est pas une vue de l’application : c’est la vraie
   // page d’administration, on y redirige.
@@ -2108,6 +2111,98 @@ if (resetToken) {
     .then(async ({ user }) => { showApp(user); await loadNotes(); })
     .catch(showAuth);
 }
+
+
+// --- À propos (Paramètres, tout en bas) ---
+// Infos utiles en cas de problème, copiables dans un message de
+// support : version servie par /api/health (source unique
+// package.json), état du serveur, navigateur simplifié, langue,
+// thème et mode d'affichage. Aucune donnée personnelle ni secret.
+function aboutBrowserLabel() {
+  const ua = navigator.userAgent || '';
+  const browser = /Edg\//.test(ua) ? 'Edge'
+    : /OPR\/|Opera/.test(ua) ? 'Opera'
+    : /CriOS\/|Chrome\//.test(ua) ? 'Chrome'
+    : /FxiOS\/|Firefox\//.test(ua) ? 'Firefox'
+    : /Safari\//.test(ua) ? 'Safari'
+    : t('about.browserUnknown');
+  const os = /iPhone|iPad/.test(ua) ? 'iOS'
+    : /Android/.test(ua) ? 'Android'
+    : /Windows NT/.test(ua) ? 'Windows'
+    : /Mac OS X/.test(ua) ? 'macOS'
+    : /CrOS/.test(ua) ? 'ChromeOS'
+    : /Linux/.test(ua) ? 'Linux'
+    : t('about.osUnknown');
+  return t('about.deviceOn', { browser, os });
+}
+
+function aboutThemeLabel() {
+  const resolved = document.documentElement.dataset.theme === 'dark'
+    ? t('settings.themeDark') : t('settings.themeLight');
+  if (currentTheme === 'auto') return t('about.themeAutoResolved', { resolved });
+  return currentTheme === 'dark' ? t('settings.themeDark') : t('settings.themeLight');
+}
+
+function aboutRows() {
+  return [
+    [t('about.version'), aboutInfo.version ? `v${aboutInfo.version}` : t('about.unknown')],
+    [t('about.server'), aboutInfo.serverOk === null
+      ? t('about.serverChecking')
+      : t(aboutInfo.serverOk ? 'about.serverOk' : 'about.serverKo')],
+    [t('about.browser'), aboutBrowserLabel()],
+    [t('about.language'), t('about.languageValue')],
+    [t('about.theme'), aboutThemeLabel()],
+    [t('about.mode'), t(isInstalled() ? 'about.modeInstalled' : 'about.modeBrowser')],
+    [t('about.api'), `${location.origin}/openapi.yaml`],
+  ];
+}
+
+function renderAbout() {
+  const rows = aboutRows();
+  const ids = ['aboutVersion', 'aboutServer', 'aboutBrowser', 'aboutLanguage', 'aboutTheme', 'aboutMode'];
+  ids.forEach((id, index) => { const el = $(id); if (el) el.textContent = rows[index][1]; });
+}
+
+async function loadAbout() {
+  renderAbout();
+  try {
+    const res = await fetch('/api/health');
+    const data = await res.json().catch(() => ({}));
+    aboutInfo = {
+      version: typeof data.version === 'string' ? data.version : null,
+      serverOk: res.ok && data.ok === true,
+    };
+  } catch {
+    aboutInfo = { version: aboutInfo.version, serverOk: false };
+  }
+  renderAbout();
+}
+
+$('aboutCopyBtn').addEventListener('click', async () => {
+  await loadAbout().catch(() => {});
+  const lines = [
+    t('about.summaryTitle'),
+    ...aboutRows().map(([label, value]) => `${label} : ${value}`),
+    `${t('about.date')} : ${new Date().toLocaleString(localeFor(getLanguage()))}`,
+  ];
+  const text = lines.join('\n');
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    copied = true;
+  } catch {
+    // Repli sans API presse-papiers (contexte non sécurisé, vieux navigateur).
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    try { copied = document.execCommand('copy'); } catch { copied = false; }
+    area.remove();
+  }
+  $('aboutCopyStatus').textContent = t(copied ? 'about.copied' : 'about.copyFailed');
+});
 
 // --- PWA : installation sur l’écran d’accueil ---
 // Service worker prudent (app shell statique uniquement, jamais

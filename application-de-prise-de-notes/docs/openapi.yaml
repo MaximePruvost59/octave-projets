@@ -49,7 +49,7 @@ paths:
     get:
       tags: [Santé]
       summary: Santé du serveur
-      description: Vérifie que le serveur répond et que la base est joignable. Pas d'authentification.
+      description: Vérifie que le serveur répond et que la base est joignable, et renvoie la version de l'application (package.json). Pas d'authentification.
       operationId: getHealth
       responses:
         '200':
@@ -58,10 +58,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
         '500':
           description: Erreur interne (base injoignable).
           content:
@@ -484,10 +488,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
 
   /api/auth/config:
     get:
@@ -538,10 +546,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
                   message:
                     type: string
                     example: Si un compte correspond et possède une adresse e-mail, un lien de réinitialisation vient d'être envoyé.
@@ -572,10 +584,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
         '400':
           description: Jeton invalide, expiré ou déjà utilisé, ou nouveau mot de passe invalide.
           content:
@@ -623,10 +639,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
                   recoveryCode:
                     type: string
         '400':
@@ -681,10 +701,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
         '400':
           description: Nouveau mot de passe invalide.
           content:
@@ -901,10 +925,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
         '400':
           description: La session courante ne peut pas être fermée ici.
           content:
@@ -943,10 +971,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
         '400':
           description: 'Dernier administrateur : la suppression est refusée.'
           content:
@@ -1177,10 +1209,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
                   trashed:
                     type: boolean
                     example: true
@@ -1312,10 +1348,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
         '404':
           description: Note introuvable dans la corbeille.
           content:
@@ -1491,10 +1531,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
 
   /api/notes/{id}/shares/me:
     delete:
@@ -1512,10 +1556,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
 
   /api/notes/images:
     post:
@@ -1842,10 +1890,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
                   note:
                     $ref: '#/components/schemas/Note'
         '403':
@@ -1965,10 +2017,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
         '400':
           description: Suppression de soi-même ou du dernier administrateur refusée.
           content:
@@ -2022,10 +2078,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
                   mode:
                     type: string
                     enum: [temporary-password, recovery-code]
@@ -2076,10 +2136,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [ok, version]
                 properties:
                   ok:
                     type: boolean
                     example: true
+                  version:
+                    type: string
+                    example: 1.0.0
         '400':
           description: Compte sans e-mail, ou SMTP non configuré.
           content:

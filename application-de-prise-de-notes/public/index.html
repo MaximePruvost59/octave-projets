@@ -151,6 +151,7 @@
               <a class="btn ghost small" href="#settings-data" data-i18n="settings.data">Mes données</a>
               <a class="btn ghost small" href="#settings-application" data-i18n="settings.application">Application</a>
               <a class="btn ghost small" href="#settings-danger" data-i18n="settings.danger">Zone sensible</a>
+              <a class="btn ghost small" href="#settings-about" data-i18n="about.title">À propos</a>
             </nav>
 
             <div class="settings-card" id="settings-profile">
@@ -308,6 +309,24 @@
               <div class="export-actions">
                 <button id="logoutBtnSettings" class="btn" type="button" data-i18n="app.logout">Déconnexion</button>
               </div>
+            </div>
+
+            <div class="settings-card" id="settings-about">
+              <h3 data-i18n="about.title">À propos</h3>
+              <p class="muted" data-i18n="about.intro">Informations utiles en cas de problème : copiez-les dans votre message de support. Aucune donnée personnelle n’y figure.</p>
+              <dl class="about-list">
+                <div><dt data-i18n="about.version">Version</dt><dd id="aboutVersion">—</dd></div>
+                <div><dt data-i18n="about.server">Serveur</dt><dd id="aboutServer">—</dd></div>
+                <div><dt data-i18n="about.browser">Navigateur</dt><dd id="aboutBrowser">—</dd></div>
+                <div><dt data-i18n="about.language">Langue</dt><dd id="aboutLanguage">—</dd></div>
+                <div><dt data-i18n="about.theme">Thème</dt><dd id="aboutTheme">—</dd></div>
+                <div><dt data-i18n="about.mode">Mode d’affichage</dt><dd id="aboutMode">—</dd></div>
+                <div><dt data-i18n="about.api">Spécification API</dt><dd><a href="/openapi.yaml" target="_blank" rel="noopener" data-i18n="about.apiLink">Voir la spécification OpenAPI</a></dd></div>
+              </dl>
+              <div class="export-actions">
+                <button id="aboutCopyBtn" class="btn" type="button" data-i18n="about.copy">Copier les informations</button>
+              </div>
+              <p id="aboutCopyStatus" class="ok" role="status"></p>
             </div>
             <p id="settingsError" class="error" role="alert"></p>
             <p id="settingsOk" class="ok" role="status"></p>

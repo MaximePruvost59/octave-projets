@@ -215,6 +215,18 @@ let bobCookie;
 let bobId;
 let noteId;
 
+test('santé : version de l’application exposée, bloc À propos servi', async () => {
+  const res = await fetch(`${base}/api/health`);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.ok, true);
+  assert.match(data.version, /^\d+\.\d+\.\d+$/);
+  const page = await (await fetch(`${base}/`)).text();
+  assert.match(page, /id="settings-about"/);
+  assert.match(page, /id="aboutCopyBtn"/);
+  assert.ok(page.indexOf('id="settings-danger"') < page.indexOf('id="settings-about"'));
+});
+
 test('inscription : compte créé, code de récupération affiché une fois', async () => {
   const res = await request('/api/auth/register', { method: 'POST', body: { username: alice, password } });
   assert.equal(res.status, 201);
@@ -1081,6 +1093,7 @@ test('spec OpenAPI servie sur /openapi.yaml', async () => {
   const text = await res.text();
   assert.match(text, /^openapi: 3\.0\.3/m);
   assert.match(text, /\/api\/health/);
+  assert.match(text, /required: \[ok, version\]/);
   assert.match(text, /\/api\/notes\/\{id\}\/shares/);
 });
 

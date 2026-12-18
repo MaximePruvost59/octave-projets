@@ -222,3 +222,14 @@ apporte : domaine personnalisé, services en continu (plus de
 démarrage à froid), sauvegardes 7 à 30 jours et relais SMTP. La
 configuration de Notave ne change pas : mêmes variables, même
 commande de démarrage.
+
+## Rotation des secrets
+
+Après l'intrusion alwaysdata des 15-16 décembre 2026 (bulletin du
+18 décembre), tous les secrets hébergés ont été renouvelés le
+18 décembre 2026 : mot de passe du compte, `TOTP_ENCRYPTION_KEY`
+(avec reset puis réactivation de la 2FA), mot de passe PostgreSQL
+et secret GitHub `DATABASE_URL`, mot de passe d'application Gmail
+(`SMTP_PASS`), clé SSH de déploiement et jeton d'API
+(`ALWAYSDATA_API_KEY`, renouvelé par alwaysdata le 17 décembre).
+En cas de nouvel incident, refaire la même rotation dans cet ordre.

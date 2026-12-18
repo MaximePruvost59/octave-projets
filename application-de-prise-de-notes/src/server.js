@@ -14,6 +14,7 @@
  */
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool, query } from './db.js';
@@ -30,6 +31,13 @@ import { acceptLanguage, serverT } from './i18n.js';
 import { icons } from './icons.js';
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+
+// Version de l'application : source unique package.json, exposée par
+// /api/health pour le bloc « À propos » des Paramètres (support).
+let appVersion = 'inconnue';
+try {
+  appVersion = JSON.parse(readFileSync(path.join(publicDir, '..', 'package.json'), 'utf8')).version || appVersion;
+} catch { /* version inconnue, la santé reste répondue */ }
 
 // Liste blanche des fichiers servis : aucun chemin construit depuis
 // l’URL, donc pas de traversée de répertoire possible. /admin et
@@ -65,7 +73,7 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && pathname === '/api/health') {
     await query('SELECT 1');
-    return sendJson(res, 200, { ok: true });
+    return sendJson(res, 200, { ok: true, version: appVersion });
   }
   // Auth et admin gèrent leurs propres gardes (routes publiques
   // d’inscription/connexion d’un côté, requireAdmin de l’autre).
